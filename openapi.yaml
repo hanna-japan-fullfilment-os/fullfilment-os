@@ -1,0 +1,583 @@
+openapi: 3.0.3
+info:
+  title: Hanna Japan Fulfillment OS — Public API
+  version: "1.0"
+  description: >
+    See API.md in the repository root for full prose documentation,
+    including account provisioning behavior and what's not built yet.
+    This spec describes the routes that exist as of Module 18 — it is
+    hand-written to match the real implementation, not an aspirational
+    target written before the code.
+servers:
+  - url: https://your-domain.example/api/v1
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A real Supabase Auth JWT access token.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Partner/marketplace integration key, issued at /admin/api-keys.
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        data:
+          nullable: true
+        error:
+          type: object
+          nullable: true
+          properties:
+            message:
+              type: string
+            code:
+              type: string
+      required: [data, error]
+    Package:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid }
+        tracking_number: { type: string, nullable: true }
+        merchant: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        status:
+          type: string
+          enum: [EXPECTED, ARRIVED, INSPECTION, STORED, CONSOLIDATING, READY_TO_SHIP, SHIPPED]
+        weight_g: { type: integer, nullable: true }
+        source:
+          type: string
+          enum: [CUSTOMER_ADDED, STAFF_MANUAL, SHOPIFY, WHATSAPP, TIKTOK, API_PARTNER]
+        created_at: { type: string, format: date-time }
+    ConsolidationJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid }
+        status: { type: string, enum: [REQUESTED, PACKING, PACKED, CANCELLED] }
+        box_id: { type: string, format: uuid, nullable: true }
+        actual_weight_kg: { type: number, nullable: true }
+        created_at: { type: string, format: date-time }
+    ShippingRate:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        carrier: { type: string, enum: [JAPAN_POST_EMS, JAPAN_POST_SURFACE, DHL, FEDEX] }
+        destination_country: { type: string }
+        weight_min_g: { type: integer }
+        weight_max_g: { type: integer }
+        price_jpy: { type: integer }
+        estimated_days_min: { type: integer }
+        estimated_days_max: { type: integer }
+    Shipment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid }
+        consolidation_job_id: { type: string, format: uuid }
+        carrier: { type: string }
+        service_level: { type: string }
+        price_jpy: { type: integer }
+        status: { type: string, enum: [PENDING_PAYMENT, PAID, LABEL_CREATED, SHIPPED, DELIVERED] }
+        tracking_number: { type: string, nullable: true }
+        weight_g: { type: integer }
+        created_at: { type: string, format: date-time }
+    Profile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        full_name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [CUSTOMER, WAREHOUSE, ADMIN] }
+        country: { type: string, nullable: true }
+    Product:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        hs_code: { type: string, nullable: true }
+        customs_description: { type: string, nullable: true }
+        weight_g: { type: integer, nullable: true }
+        sku: { type: string, nullable: true }
+        barcode: { type: string, nullable: true }
+        brand: { type: string, nullable: true }
+    Box:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        length_cm: { type: number }
+        width_cm: { type: number }
+        height_cm: { type: number }
+        max_weight_kg: { type: number }
+        cost_jpy: { type: integer }
+        active: { type: boolean }
+
+paths:
+  /me:
+    get:
+      summary: Get the authenticated user's own profile, role, and (for customers) warehouse account
+      tags: [Me]
+      responses:
+        "200": { description: OK }
+    patch:
+      summary: Update the authenticated user's own profile (not role)
+      tags: [Me]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fullName: { type: string }
+                company: { type: string }
+                phone: { type: string }
+                addressLine1: { type: string }
+                addressLine2: { type: string }
+                buildingApartment: { type: string }
+                city: { type: string }
+                stateProvince: { type: string }
+                postalCode: { type: string }
+                country: { type: string }
+                cpf: { type: string }
+                taxId: { type: string }
+                taxIdType: { type: string, enum: [CNPJ, VAT, EORI, NATIONAL_ID, OTHER] }
+              required: [fullName]
+      responses:
+        "200": { description: OK }
+
+  /packages:
+    get:
+      summary: List the authenticated customer's own packages
+      tags: [Packages]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ApiResponse" } } } }
+    post:
+      summary: Register a package (self-service with Bearer, or on behalf of a customer with an API key)
+      tags: [Packages]
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                trackingNumber: { type: string }
+                merchant: { type: string }
+                description: { type: string }
+                expectedArrivalDate: { type: string, format: date }
+                customerEmail: { type: string, description: "API key auth only" }
+                customerFullName: { type: string, description: "API key auth only" }
+      responses:
+        "201": { description: Created }
+  /packages/{id}:
+    get:
+      summary: Get a package
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Cancel a package (only while still EXPECTED)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /packages/{id}/photo:
+    post:
+      summary: Upload a package photo (staff only)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: OK }
+
+  /consolidations:
+    get:
+      summary: List the authenticated customer's consolidation jobs
+      tags: [Consolidation]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Request combining 2+ STORED packages into one job
+      tags: [Consolidation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageIds: { type: array, items: { type: string, format: uuid }, minItems: 2 }
+      responses:
+        "201": { description: Created }
+  /consolidations/{id}/cancel:
+    post:
+      summary: Cancel a job (only while still REQUESTED)
+      tags: [Consolidation]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /shipping/rates:
+    get:
+      summary: Get matching carrier tiers for a destination/weight, cheapest first
+      tags: [Shipping]
+      parameters:
+        - { name: country, in: query, required: true, schema: { type: string } }
+        - { name: weight, in: query, required: true, schema: { type: integer }, description: "grams" }
+      responses:
+        "200": { description: OK }
+
+  /shipments:
+    get:
+      summary: List the authenticated customer's shipments
+      tags: [Shipments]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a shipment from a PACKED consolidation job
+      tags: [Shipments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobId: { type: string, format: uuid }
+                carrier: { type: string, enum: [JAPAN_POST_EMS, JAPAN_POST_SURFACE, DHL, FEDEX] }
+                customsPurpose:
+                  type: string
+                  enum: [SALE_OF_GOODS, GIFT, SAMPLE, RETURNED_GOODS, COMMERCIAL, DOCUMENTS, PERSONAL_EFFECTS]
+      responses:
+        "201": { description: Created }
+  /shipments/{id}/pay:
+    post:
+      summary: Pay for a PENDING_PAYMENT shipment (simulated — no real payment provider configured)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /shipments/{id}/customs-declaration:
+    get:
+      summary: Fetch the current customs declaration (staff only)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Generate/regenerate the customs declaration (staff only)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /shipments/{id}/label:
+    get:
+      summary: Get signed download URLs for the label/packing slip (staff only)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create the shipping label (staff only) — requires PAID status, a complete address, and a clean customs declaration
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /shipments/{id}/ship:
+    post:
+      summary: Mark a shipment SHIPPED (staff only)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /shipments/{id}/deliver:
+    post:
+      summary: Mark a shipment DELIVERED (staff only, manual — no carrier tracking integration exists yet)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /shipments/{id}/print-jobs:
+    get:
+      summary: List print jobs for a shipment (staff only)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Enqueue a print job for the label or packing slip (staff only)
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                documentType: { type: string, enum: [LABEL, PACKING_SLIP] }
+      responses:
+        "201": { description: Created }
+
+  /staff/customers:
+    get:
+      summary: Search customers by name, email, or warehouse code (staff only)
+      tags: [Staff]
+      parameters: [{ name: q, in: query, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+  /staff/packages:
+    post:
+      summary: Register a package directly for a known customer, any status (staff only)
+      tags: [Staff]
+      responses:
+        "201": { description: Created }
+  /staff/packages/{id}:
+    patch:
+      summary: Update a package's details (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/receiving:
+    get:
+      summary: Look up a customer by a pre-registered tracking number (staff only)
+      tags: [Staff]
+      parameters: [{ name: trackingNumber, in: query, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Confirm a package's arrival (staff only)
+      tags: [Staff]
+      responses:
+        "201": { description: Created }
+  /staff/packing-queue:
+    get:
+      summary: List consolidation jobs currently REQUESTED or PACKING (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+  /staff/consolidations/{id}/box-suggestion:
+    get:
+      summary: Get the packing algorithm's box recommendation for a job (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/consolidations/{id}/start-packing:
+    post:
+      summary: REQUESTED -> PACKING (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/consolidations/{id}/confirm-packing:
+    post:
+      summary: PACKING -> PACKED (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                boxId: { type: string, format: uuid }
+                actualWeightKg: { type: number }
+      responses:
+        "200": { description: OK }
+
+  /products:
+    get:
+      summary: List/search the product catalog (staff only)
+      tags: [Products]
+      parameters: [{ name: q, in: query, required: false, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a product (staff only)
+      tags: [Products]
+      responses:
+        "201": { description: Created }
+  /products/{id}:
+    get:
+      summary: Get a product (staff only)
+      tags: [Products]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    patch:
+      summary: Update a product (staff only)
+      tags: [Products]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Delete a product (ADMIN only)
+      tags: [Products]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /admin/boxes:
+    get:
+      summary: List boxes (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a box (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/boxes/{id}:
+    patch:
+      summary: Update a box, or pass just {active} to toggle (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Delete a box (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /admin/shipping-rates:
+    get:
+      summary: List rate tiers (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a rate tier (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/shipping-rates/{id}:
+    patch:
+      summary: Update a rate tier (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Delete a rate tier (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /admin/shipping-rates/bulk-replace:
+    post:
+      summary: Replace every tier for one carrier from pasted CSV (ADMIN only)
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                carrier: { type: string }
+                csv: { type: string }
+      responses:
+        "200": { description: OK }
+
+  /admin/customs-thresholds:
+    get:
+      summary: List CN22/CN23 thresholds (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a threshold (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/customs-thresholds/{id}:
+    patch:
+      summary: Update a threshold (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Delete a threshold (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /admin/prohibited-items:
+    get:
+      summary: List prohibited-item rules (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a rule (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/prohibited-items/{id}:
+    patch:
+      summary: Update a rule (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Delete a rule (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /admin/users:
+    get:
+      summary: List every account on the platform (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+  /admin/users/{id}:
+    patch:
+      summary: Change a user's role (ADMIN only — enforced by RLS and the anti-self-escalation trigger)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [CUSTOMER, WAREHOUSE, ADMIN] }
+      responses:
+        "200": { description: OK }
+
+  /admin/analytics:
+    get:
+      summary: Customer/staff counts, package and shipment breakdowns, revenue totals (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }

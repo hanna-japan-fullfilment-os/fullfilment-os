@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f6f4ee;
+  --ink: #171b26;
+  --indigo: #2c3e6b;
+  --indigo-deep: #1f2c4d;
+  --vermilion: #bf4b26;
+  --sage: #4c7a63;
+  --sand-border: #e4e0d4;
+  --slate-muted: #6b7280;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-indigo: var(--indigo);
+  --color-indigo-deep: var(--indigo-deep);
+  --color-vermilion: var(--vermilion);
+  --color-sage: var(--sage);
+  --color-sand-border: var(--sand-border);
+  --color-slate-muted: var(--slate-muted);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-display: var(--font-space-grotesk);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-plex-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Customs-stamp signature element: used for warehouse codes / role badges */
+.stamp {
+  font-family: var(--font-mono), monospace;
+  letter-spacing: 0.06em;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  padding: 0.15rem 0.5rem;
+  position: relative;
+}
+.stamp::before,
+.stamp::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-color: currentColor;
+}
+.stamp::before {
+  top: -1.5px;
+  left: -1.5px;
+  border-top: 1.5px solid;
+  border-left: 1.5px solid;
+}
+.stamp::after {
+  bottom: -1.5px;
+  right: -1.5px;
+  border-bottom: 1.5px solid;
+  border-right: 1.5px solid;
+}

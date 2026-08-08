@@ -1,0 +1,14 @@
+{
+  "name": "hanna-japan-print-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Polls Supabase for pending print jobs and sends them to a locally-connected printer. Runs on a machine at the warehouse, not in the cloud.",
+  "type": "module",
+  "main": "agent.js",
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0"
+  }
+}
