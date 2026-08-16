@@ -30,6 +30,11 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   const [cpf, setCpf] = useState(profile.cpf ?? "");
   const [taxId, setTaxId] = useState(profile.tax_id ?? "");
   const [taxIdType, setTaxIdType] = useState(profile.tax_id_type ?? "");
+  const [skinType, setSkinType] = useState(profile.skin_type ?? "");
+  const [hairType, setHairType] = useState(profile.hair_type ?? "");
+  const [knownAllergens, setKnownAllergens] = useState((profile.known_allergens ?? []).join(", "));
+  const [avoidFragrance, setAvoidFragrance] = useState(profile.avoid_fragrance ?? false);
+  const [beautyNotes, setBeautyNotes] = useState(profile.beauty_notes ?? "");
 
   const isBrazil = country.trim().toLowerCase() === "brazil";
 
@@ -58,6 +63,11 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         cpf: cpf || undefined,
         taxId: taxId || undefined,
         taxIdType: (taxIdType as Profile["tax_id_type"]) || undefined,
+        skinType: skinType || undefined,
+        hairType: hairType || undefined,
+        knownAllergens: knownAllergens ? knownAllergens.split(",").map((a) => a.trim()).filter(Boolean) : undefined,
+        avoidFragrance,
+        beautyNotes: beautyNotes || undefined,
       });
       if (result.error) {
         setError(result.error);
@@ -248,6 +258,51 @@ export function ProfileForm({ profile }: { profile: Profile }) {
             )
           )}
         </div>
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-muted">
+          Beauty profile (Section 29)
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <input
+            type="text"
+            value={skinType}
+            onChange={(e) => setSkinType(e.target.value)}
+            placeholder="Skin type (e.g. dry, sensitive)"
+            className="rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+          />
+          <input
+            type="text"
+            value={hairType}
+            onChange={(e) => setHairType(e.target.value)}
+            placeholder="Hair type"
+            className="rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+          />
+          <input
+            type="text"
+            value={knownAllergens}
+            onChange={(e) => setKnownAllergens(e.target.value)}
+            placeholder="Known allergens, comma-separated"
+            className="col-span-2 rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+          />
+        </div>
+        <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={avoidFragrance}
+            onChange={(e) => setAvoidFragrance(e.target.checked)}
+            className="h-4 w-4 accent-indigo"
+          />
+          Avoid fragranced products
+        </label>
+        <textarea
+          value={beautyNotes}
+          onChange={(e) => setBeautyNotes(e.target.value)}
+          placeholder="Other sensitivities or preferences"
+          rows={2}
+          className="mt-2 w-full rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+        />
       </div>
 
       <button

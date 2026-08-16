@@ -25,7 +25,7 @@ async function requireStaff() {
   return { supabase, userId: user.id };
 }
 
-export type { BoxSuggestion, PackingQueueJob } from "@/lib/services/packing";
+export type { BoxSuggestion, PackingQueueJob, BoxAssignment } from "@/lib/services/packing";
 
 export async function selectBoxForJob(jobId: string): Promise<packingService.BoxSuggestion> {
   const { supabase } = await requireStaff();
@@ -49,11 +49,10 @@ export async function startPacking(jobId: string): Promise<{ error: string | nul
 
 export async function confirmPacking(
   jobId: string,
-  boxId: string,
-  actualWeightKg: number
+  boxAssignments: packingService.BoxAssignment[]
 ): Promise<{ error: string | null }> {
   const { supabase } = await requireStaff();
-  const result = await packingService.confirmPacking(supabase, jobId, boxId, actualWeightKg);
+  const result = await packingService.confirmPacking(supabase, jobId, boxAssignments);
   if (!result.error) {
     revalidatePath("/warehouse/packing");
     revalidatePath(`/warehouse/packing/${jobId}`);

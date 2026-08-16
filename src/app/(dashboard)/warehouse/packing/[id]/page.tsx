@@ -9,7 +9,7 @@ import type { Box, ConsolidationJob, Package } from "@/lib/types";
 
 interface JobWithDetails extends ConsolidationJob {
   profiles: { full_name: string; email: string } | null;
-  consolidation_job_packages: { packages: Package }[];
+  consolidation_job_packages: { packages: Package & { storage_free_until: string | null; products: { fragile: boolean } | null } }[];
 }
 
 export default async function PackingJobPage({
@@ -23,7 +23,7 @@ export default async function PackingJobPage({
   const [{ data: job }, { data: boxes }, suggestion] = await Promise.all([
     supabase
       .from("consolidation_jobs")
-      .select("*, profiles(full_name, email), consolidation_job_packages(packages(*))")
+      .select("*, profiles(full_name, email), consolidation_job_packages(packages(*, storage_free_until, products(fragile)))")
       .eq("id", id)
       .single<JobWithDetails>(),
     supabase.from("boxes").select("*").eq("active", true).order("cost_jpy").returns<Box[]>(),
@@ -33,6 +33,18 @@ export default async function PackingJobPage({
   if (!job) {
     notFound();
   }
+
+  const packageIds = job.consolidation_job_packages.map(({ packages: p }) => p.id);
+  const { data: instructions } = await supabase
+    .from("package_handling_instructions")
+    .select("package_id, add_extra_protection, do_not_open, photograph_before_packing, separate_from_other_products, notes")
+    .in("package_id", packageIds);
+  const instructionsByPackage = new Map((instructions ?? []).map((i) => [i.package_id, i]));
+
+  const earliestDeadline = job.consolidation_job_packages
+    .map(({ packages: p }) => p.storage_free_until)
+    .filter((d): d is string => Boolean(d))
+    .sort()[0];
 
   return (
     <div>
@@ -50,6 +62,12 @@ export default async function PackingJobPage({
         </p>
       )}
 
+      {earliestDeadline && (
+        <p className="mb-4 rounded-md bg-paper px-3 py-2 text-xs text-slate-muted">
+          Earliest free-storage deadline among these packages: <span className="font-medium text-ink">{earliestDeadline}</span>
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
         <div>
           <h2 className="mb-3 font-[family-name:var(--font-display)] text-sm font-semibold text-ink">
@@ -63,6 +81,7 @@ export default async function PackingJobPage({
                   <th className="px-4 py-3">Weight</th>
                   <th className="px-4 py-3">Dimensions</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Handling</th>
                 </tr>
               </thead>
               <tbody>
@@ -89,6 +108,25 @@ export default async function PackingJobPage({
                     </td>
                     <td className="px-4 py-3">
                       <PackageStatusBadge status={p.status} />
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      {p.products?.fragile && <span className="mr-2 text-vermilion">Fragile</span>}
+                      {(() => {
+                        const inst = instructionsByPackage.get(p.id);
+                        if (!inst) return null;
+                        const flags = [
+                          inst.add_extra_protection && "extra protection",
+                          inst.do_not_open && "do not open",
+                          inst.photograph_before_packing && "photograph first",
+                          inst.separate_from_other_products && "keep separate",
+                        ].filter(Boolean);
+                        return (
+                          <span className="text-slate-muted">
+                            {flags.join(", ")}
+                            {inst.notes && ` — "${inst.notes}"`}
+                          </span>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}

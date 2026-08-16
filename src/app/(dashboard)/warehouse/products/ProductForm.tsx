@@ -40,6 +40,22 @@ export function ProductForm({ product }: { product?: Product }) {
   const [containsMagnet, setContainsMagnet] = useState(product?.contains_magnet ?? false);
   const [isDangerousGoods, setIsDangerousGoods] = useState(product?.is_dangerous_goods ?? false);
   const [dangerousGoodsClass, setDangerousGoodsClass] = useState(product?.dangerous_goods_class ?? "");
+  const [isMedication, setIsMedication] = useState(product?.is_medication ?? false);
+  const [isSupplement, setIsSupplement] = useState(product?.is_supplement ?? false);
+  const [isFlammable, setIsFlammable] = useState(product?.is_flammable ?? false);
+  const [requiresSpecialDocumentation, setRequiresSpecialDocumentation] = useState(
+    product?.requires_special_documentation ?? false
+  );
+  const [specialDocumentationNotes, setSpecialDocumentationNotes] = useState(
+    product?.special_documentation_notes ?? ""
+  );
+  const [isTemperatureSensitive, setIsTemperatureSensitive] = useState(
+    product?.is_temperature_sensitive ?? false
+  );
+  const [isPerishable, setIsPerishable] = useState(product?.is_perishable ?? false);
+  const [isHighCounterfeitRiskCategory, setIsHighCounterfeitRiskCategory] = useState(
+    product?.is_high_counterfeit_risk_category ?? false
+  );
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,6 +94,14 @@ export function ProductForm({ product }: { product?: Product }) {
       containsMagnet,
       isDangerousGoods,
       dangerousGoodsClass: dangerousGoodsClass || undefined,
+      isMedication,
+      isSupplement,
+      isFlammable,
+      requiresSpecialDocumentation,
+      specialDocumentationNotes: specialDocumentationNotes || undefined,
+      isTemperatureSensitive,
+      isPerishable,
+      isHighCounterfeitRiskCategory,
     };
 
     startTransition(async () => {
@@ -328,6 +352,87 @@ export function ProductForm({ product }: { product?: Product }) {
               className="mt-2 w-full max-w-xs rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
             />
           )}
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isMedication}
+              onChange={(e) => setIsMedication(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Medication
+          </label>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isSupplement}
+              onChange={(e) => setIsSupplement(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Supplement
+          </label>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isFlammable}
+              onChange={(e) => setIsFlammable(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Flammable
+          </label>
+        </div>
+
+        <div className="mt-3">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={requiresSpecialDocumentation}
+              onChange={(e) => setRequiresSpecialDocumentation(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Requires special documentation
+          </label>
+          {requiresSpecialDocumentation && (
+            <input
+              type="text"
+              value={specialDocumentationNotes}
+              onChange={(e) => setSpecialDocumentationNotes(e.target.value)}
+              placeholder="What documentation, and from whom"
+              className="mt-2 w-full max-w-xs rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+            />
+          )}
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isTemperatureSensitive}
+              onChange={(e) => setIsTemperatureSensitive(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Temperature-sensitive
+          </label>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isPerishable}
+              onChange={(e) => setIsPerishable(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Expiring soon
+          </label>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={isHighCounterfeitRiskCategory}
+              onChange={(e) => setIsHighCounterfeitRiskCategory(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            High counterfeit-risk category
+          </label>
         </div>
       </div>
 

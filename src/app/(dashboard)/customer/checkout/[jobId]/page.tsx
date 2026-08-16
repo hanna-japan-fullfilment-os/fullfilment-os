@@ -11,18 +11,27 @@ export default async function CheckoutPage({
   params: Promise<{ jobId: string }>;
 }) {
   const { jobId } = await params;
-  const { job, options, error } = await getCheckoutJob(jobId);
+  const { job, options, billableWeightG, actualWeightG, boxCount, error } = await getCheckoutJob(jobId);
 
   if (!job) {
     notFound();
   }
+
+  const dimensionalWeightGoverns =
+    billableWeightG !== null && actualWeightG !== null && billableWeightG > actualWeightG;
 
   return (
     <div>
       <PageHeader
         eyebrow="Warehouse"
         title="Choose shipping"
-        description={`Weight: ${((job.actual_weight_kg ?? 0)).toFixed(2)} kg, confirmed at packing.`}
+        description={
+          actualWeightG === null
+            ? undefined
+            : dimensionalWeightGoverns
+              ? `${boxCount} box${boxCount === 1 ? "" : "es"}, ${(actualWeightG / 1000).toFixed(2)} kg actual — but their size means carriers bill it as ${(billableWeightG! / 1000).toFixed(2)} kg (dimensional weight).`
+              : `${boxCount} box${boxCount === 1 ? "" : "es"}, ${(actualWeightG / 1000).toFixed(2)} kg, confirmed at packing.`
+        }
       />
 
       {error === "already-has-shipment" ? (

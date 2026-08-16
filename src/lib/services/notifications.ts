@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "@/lib/email";
+import { sendWhatsAppMessage } from "@/lib/whatsapp";
 import { getTrackingUrl } from "@/lib/tracking";
 import type { Shipment } from "@/lib/types";
 
@@ -13,9 +14,13 @@ const EVENT_SUBJECT: Record<NotificationEvent, string> = {
 
 /**
  * Fetches everything needed to notify a customer about their shipment
- * and sends it through the Module 5 email stub. Failure is a normal,
- * handled case here too — a notification failing should never block
- * the underlying status transition that already succeeded.
+ * and sends it through both real channels — email and WhatsApp
+ * (Section 1: "proactive WhatsApp, email and app notifications
+ * whenever the status changes"). The return value reflects the email
+ * outcome specifically, since existing callers already check `.mocked`
+ * against that contract — WhatsApp is fired alongside as an additional
+ * best-effort channel, same "never blocks the underlying transition"
+ * posture as everything else in this codebase.
  */
 export async function sendShipmentNotification(
   supabase: SupabaseClient,
@@ -24,9 +29,9 @@ export async function sendShipmentNotification(
 ): Promise<{ error: string | null; mocked: boolean }> {
   const { data: shipment } = await supabase
     .from("shipments")
-    .select("*, profiles(full_name, email)")
+    .select("*, profiles(full_name, email, phone)")
     .eq("id", shipmentId)
-    .single<Shipment & { profiles: { full_name: string; email: string } | null }>();
+    .single<Shipment & { profiles: { full_name: string; email: string; phone: string | null } | null }>();
 
   if (!shipment || !shipment.profiles) {
     return { error: "Shipment or customer not found", mocked: false };
@@ -42,11 +47,14 @@ export async function sendShipmentNotification(
     DELIVERED: `Hi ${shipment.profiles.full_name},\n\nYour shipment has been marked delivered. We hope it arrived in great shape!\n\n${trackingLine}\n\n— Hanna Japan`,
   };
 
-  const result = await sendEmail({
-    to: shipment.profiles.email,
-    subject: EVENT_SUBJECT[event],
-    body: bodyByEvent[event],
-  });
+  const subject = EVENT_SUBJECT[event];
+  const body = bodyByEvent[event];
+
+  const result = await sendEmail({ to: shipment.profiles.email, subject, body });
+
+  if (shipment.profiles.phone) {
+    await sendWhatsAppMessage(shipment.profiles.phone, `${subject}\n\n${body}`);
+  }
 
   return { error: result.ok ? null : (result.error ?? "Email not sent"), mocked: result.mocked };
 }

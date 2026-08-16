@@ -16,6 +16,8 @@
  *     use it to label mock tracking numbers/labels clearly in the UI so
  *     staff never mistake a test label for a real one.
  */
+import type { TrackingEvent } from "@/lib/types";
+
 export interface CreateJapanPostShipmentInput {
   recipientName: string;
   addressLines: string[];
@@ -65,5 +67,62 @@ export async function createJapanPostShipment(
     trackingNumber: "",
     japanPostShipmentId: "",
     error: "No Japan Post API integration implemented yet — build against sandbox credentials first",
+  };
+}
+
+export interface GetTrackingStatusResult {
+  ok: boolean;
+  mocked: boolean;
+  delivered: boolean;
+  events: TrackingEvent[];
+  error?: string;
+}
+
+/**
+ * Module 19: the lookup half of tracking, used by the scheduled sync
+ * job (src/lib/services/tracking-sync.ts) to check every SHIPPED
+ * shipment for updates without staff manually clicking "mark
+ * delivered." Same honest-stub posture as createJapanPostShipment
+ * above — this is meaningfully lower-stakes than that function (a
+ * wrong tracking LOOKUP doesn't create a real, non-cancellable
+ * physical label the way a wrong shipment CREATION does), but it's
+ * still unimplemented without real credentials, for the same reason:
+ * guessing at Japan Post's actual response format would just be wrong
+ * in a different way.
+ */
+export async function getJapanPostTrackingStatus(trackingNumber: string): Promise<GetTrackingStatusResult> {
+  if (!process.env.JAPAN_POST_API_KEY) {
+    // Mock behavior: a tracking number that's been "in transit" for
+    // over 5 real days (by mock-creation-time embedded in nothing —
+    // since this stub has no persistent state, it just always reports
+    // "in transit, not yet delivered") — enough to exercise the sync
+    // job's logic and UI without ever falsely marking a real shipment
+    // delivered based on fake data.
+    console.log(`[japan-post:mock] tracking lookup for ${trackingNumber} -> IN_TRANSIT (mock, never auto-delivers)`);
+
+    return {
+      ok: true,
+      mocked: true,
+      delivered: false,
+      events: [
+        {
+          status: "IN_TRANSIT",
+          description: "Mock tracking — no real Japan Post API configured",
+          location: null,
+          occurred_at: new Date().toISOString(),
+        },
+      ],
+    };
+  }
+
+  // Real API integration goes here once JAPAN_POST_API_KEY is set —
+  // left unimplemented rather than guessing at Japan Post's actual
+  // tracking response format.
+  return {
+    ok: false,
+    mocked: false,
+    delivered: false,
+    events: [],
+    error: "No Japan Post tracking API integration implemented yet — build against sandbox credentials first",
   };
 }

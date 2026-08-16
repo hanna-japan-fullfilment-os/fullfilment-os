@@ -18,8 +18,21 @@ export interface Profile {
   tax_id: string | null;
   tax_id_type: "CNPJ" | "VAT" | "EORI" | "NATIONAL_ID" | "OTHER" | null;
   role: UserRole;
+  membership_tier: MembershipTier;
+  membership_started_at: string | null;
+  loyalty_points_balance: number;
+  preferred_shipping_priority: ShippingPriorityPreference;
+  wallet_auto_approval_limit_jpy: number | null;
+  skin_type: string | null;
+  hair_type: string | null;
+  known_allergens: string[] | null;
+  avoid_fragrance: boolean;
+  beauty_notes: string | null;
   created_at: string;
 }
+
+export type MembershipTier = "FREE" | "PLUS" | "CONCIERGE";
+export type ShippingPriorityPreference = "CHEAPEST" | "SAFEST" | "FASTEST";
 
 export interface WarehouseFacility {
   id: string;
@@ -55,7 +68,9 @@ export type PackageStatus =
   | "STORED"
   | "CONSOLIDATING"
   | "READY_TO_SHIP"
-  | "SHIPPED";
+  | "SHIPPED"
+  | "PICKED_UP_LOCALLY"
+  | "OUT_FOR_SERVICE";
 
 export interface Package {
   id: string;
@@ -85,6 +100,15 @@ export interface Package {
   retail_box_removed: boolean;
   bubble_wrap_added: boolean;
   storage_fee_jpy: number;
+  personal_shopping_request_id: string | null;
+  declared_value_jpy: number | null;
+  inspection_result: "PENDING" | "PASSED" | "FAILED" | "NEEDS_REVIEW" | null;
+  inspection_notes: string | null;
+  storage_free_until: string | null;
+  requested_inspection_tier: "FREE" | "DETAILED" | "PREMIUM_VIDEO" | null;
+  store_visit_request_id: string | null;
+  warehouse_location: string | null;
+  identification_uncertain: boolean;
   created_at: string;
 }
 
@@ -116,6 +140,7 @@ export interface ConsolidationJob {
   packed_at: string | null;
   box_id: string | null;
   actual_weight_kg: number | null;
+  reused_packaging_material: boolean;
 }
 
 export interface Box {
@@ -156,11 +181,26 @@ export interface Product {
   is_aerosol: boolean;
   is_alcohol: boolean;
   is_perfume: boolean;
+  product_purpose: string | null;
+  skin_type_suitability: string[] | null;
+  hair_type_suitability: string[] | null;
+  ingredients: string[] | null;
+  allergens: string[] | null;
+  expiration_info: string | null;
+  is_refillable: boolean;
   is_plant_product: boolean;
   is_animal_product: boolean;
   contains_magnet: boolean;
   is_dangerous_goods: boolean;
   dangerous_goods_class: string | null;
+  is_medication: boolean;
+  is_supplement: boolean;
+  is_flammable: boolean;
+  requires_special_documentation: boolean;
+  special_documentation_notes: string | null;
+  is_temperature_sensitive: boolean;
+  is_perishable: boolean;
+  is_high_counterfeit_risk_category: boolean;
   created_at: string;
 }
 
@@ -222,7 +262,38 @@ export interface Shipment {
   customs_purpose: CustomsPurpose;
   empty_box_weight_g: number | null;
   dimensional_weight_g: number | null;
+  box_count: number;
+  tracking_events: TrackingEvent[];
+  last_tracking_check_at: string | null;
+  final_evidence_photo_urls: string[] | null;
   created_at: string;
+}
+
+export interface JobBox {
+  id: string;
+  job_id: string;
+  box_id: string;
+  sequence: number;
+  actual_weight_kg: number;
+  created_at: string;
+}
+
+export interface ShipmentBox {
+  id: string;
+  shipment_id: string;
+  box_id: string;
+  sequence: number;
+  actual_weight_kg: number;
+  dimensional_weight_g: number | null;
+  tracking_number: string | null;
+  created_at: string;
+}
+
+export interface TrackingEvent {
+  status: string;
+  description: string;
+  location: string | null;
+  occurred_at: string;
 }
 
 export type PrintDocumentType = "LABEL" | "PACKING_SLIP";
@@ -283,4 +354,65 @@ export interface ProhibitedItem {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type ShoppingRequestStatus =
+  | "REQUESTED"
+  | "QUOTED"
+  | "APPROVED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "PURCHASING"
+  | "PURCHASED"
+  | "CANCELLED";
+
+export type PurchaseMode =
+  | "BUY_FOR_ME"
+  | "FIND_FOR_ME"
+  | "NEGOTIATE_FOR_ME"
+  | "BID_FOR_ME"
+  | "VISIT_STORE_FOR_ME"
+  | "RESERVE_FOR_ME";
+
+export interface PersonalShoppingRequest {
+  id: string;
+  customer_id: string;
+  product_url: string | null;
+  screenshot_url: string | null;
+  description: string;
+  size: string | null;
+  color: string | null;
+  model: string | null;
+  budget_jpy: number | null;
+  preferred_deadline: string | null;
+  purchase_mode: PurchaseMode;
+  mode_details: Record<string, unknown>;
+  status: ShoppingRequestStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Quotation {
+  id: string;
+  request_id: string;
+  product_price_jpy: number;
+  domestic_shipping_jpy: number;
+  service_fee_jpy: number;
+  estimated_intl_shipping_jpy: number;
+  estimated_import_tax_brl: number;
+  exchange_rate_used: number;
+  estimated_total_brl: number;
+  expected_purchase_date: string | null;
+  expected_delivery_date: string | null;
+  expires_at: string;
+  approved_at: string | null;
+  payment_reference: string | null;
+  created_by: string | null;
+  created_at: string;
+  quotation_type: "ESTIMATED" | "PROTECTED";
+  protection_premium_jpy: number | null;
+  guaranteed_component_labels: string[] | null;
+  variable_component_labels: string[] | null;
+  estimated_total_brl_low: number | null;
+  estimated_total_brl_high: number | null;
 }

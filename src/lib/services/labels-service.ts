@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { PDFDocument } from "pdf-lib";
 import { createJapanPostShipment } from "@/lib/japan-post";
 import { generateShippingLabel, generatePackingSlip } from "@/lib/labels";
 import { getDefaultWarehouseFacility } from "@/lib/warehouse-address";
@@ -53,6 +54,19 @@ export async function createShippingLabel(
     return { error: "The customs declaration still needs manual review — resolve that before creating a label." };
   }
 
+  const { data: boxes } = await supabase
+    .from("shipment_boxes")
+    .select("sequence, actual_weight_kg")
+    .eq("shipment_id", shipmentId)
+    .order("sequence");
+
+  // Module 20: multi-box shipments. Falls back to a single implicit
+  // box using the shipment's own total weight if shipment_boxes is
+  // somehow empty (shouldn't happen for anything created through
+  // create_shipment_draft after migration 0034, but degrading to one
+  // label rather than zero is the safer failure mode).
+  const boxWeights = boxes && boxes.length > 0 ? boxes.map((b) => b.actual_weight_kg * 1000) : [shipment.weight_g];
+
   const addressLines = [profile.address_line1, `${profile.city} ${profile.postal_code}`, profile.country];
   const facility = await getDefaultWarehouseFacility(supabase);
   const contentsDescription =
@@ -74,25 +88,43 @@ export async function createShippingLabel(
     return { error: jpResult.error ?? "Japan Post shipment creation failed" };
   }
 
-  const [labelBytes, packingSlipBytes] = await Promise.all([
-    generateShippingLabel({
-      trackingNumber: jpResult.trackingNumber,
-      carrier: shipment.carrier,
-      serviceLevel: shipment.service_level,
-      recipientName: profile.full_name,
-      addressLines,
-      weightG: shipment.weight_g,
-      isMocked: jpResult.mocked,
-      facility,
-    }),
-    generatePackingSlip({
-      trackingNumber: jpResult.trackingNumber,
-      recipientName: profile.full_name,
-      lineItems: declaration.line_items,
-      totalValueJpy: declaration.total_value_jpy,
-      weightG: shipment.weight_g,
-    }),
-  ]);
+  // One label PAGE per physical box, merged into a single PDF — a
+  // multi-box shipment needs one physical label per box, not one for
+  // the whole shipment, but storing/tracking N separate files per
+  // shipment is more bookkeeping than it's worth. A multi-page PDF
+  // prints as N separate label sheets on any real printer/print queue.
+  const labelPageBytesList = await Promise.all(
+    boxWeights.map((boxWeightG, i) =>
+      generateShippingLabel({
+        trackingNumber: jpResult.trackingNumber,
+        carrier: shipment.carrier,
+        serviceLevel: shipment.service_level,
+        recipientName: profile.full_name,
+        addressLines,
+        weightG: boxWeightG,
+        isMocked: jpResult.mocked,
+        facility,
+        boxNumber: i + 1,
+        boxCount: boxWeights.length,
+      })
+    )
+  );
+
+  const mergedLabelDoc = await PDFDocument.create();
+  for (const pageBytes of labelPageBytesList) {
+    const pageDoc = await PDFDocument.load(pageBytes);
+    const [copiedPage] = await mergedLabelDoc.copyPages(pageDoc, [0]);
+    mergedLabelDoc.addPage(copiedPage);
+  }
+  const labelBytes = await mergedLabelDoc.save();
+
+  const packingSlipBytes = await generatePackingSlip({
+    trackingNumber: jpResult.trackingNumber,
+    recipientName: profile.full_name,
+    lineItems: declaration.line_items,
+    totalValueJpy: declaration.total_value_jpy,
+    weightG: shipment.weight_g,
+  });
 
   const labelPath = `${shipmentId}/label.pdf`;
   const packingSlipPath = `${shipmentId}/packing-slip.pdf`;

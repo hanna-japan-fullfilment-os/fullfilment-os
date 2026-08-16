@@ -12,6 +12,15 @@ export interface ShippingLabelInput {
   weightG: number;
   isMocked: boolean;
   facility: WarehouseFacility;
+  /**
+   * Module 20: multi-box shipments need one physical label PER box,
+   * not one for the whole shipment — "Box 2 of 3" tells a warehouse
+   * worker which physical box this specific label belongs on.
+   * Undefined/1-of-1 renders no box indicator at all, matching the
+   * original single-box label's appearance exactly.
+   */
+  boxNumber?: number;
+  boxCount?: number;
 }
 
 /**
@@ -76,7 +85,22 @@ export async function generateShippingLabel(input: ShippingLabelInput): Promise<
     color: black,
   });
   y -= 14;
-  page.drawText(`Weight: ${(input.weightG / 1000).toFixed(2)} kg`, { x: left, y, size: 9, font, color: black });
+  const weightLabel =
+    input.boxCount && input.boxCount > 1
+      ? `Box weight: ${(input.weightG / 1000).toFixed(2)} kg`
+      : `Weight: ${(input.weightG / 1000).toFixed(2)} kg`;
+  page.drawText(weightLabel, { x: left, y, size: 9, font, color: black });
+
+  if (input.boxCount && input.boxCount > 1 && input.boxNumber) {
+    y -= 16;
+    page.drawText(`BOX ${input.boxNumber} OF ${input.boxCount}`, {
+      x: left,
+      y,
+      size: 12,
+      font: bold,
+      color: black,
+    });
+  }
 
   y -= 30;
   page.drawText("TRACKING", { x: left, y, size: 7, font: bold, color: gray });

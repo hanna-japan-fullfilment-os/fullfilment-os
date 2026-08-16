@@ -1,0 +1,28 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/sync-tracking",
+      "schedule": "0 */4 * * *"
+    },
+    {
+      "path": "/api/cron/check-sourcing-requests",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/check-subscriptions",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/detect-warehouse-exceptions",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/detect-fraud-signals",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/detect-performance-guarantee-credits",
+      "schedule": "0 10 * * *"
+    }
+  ]
+}

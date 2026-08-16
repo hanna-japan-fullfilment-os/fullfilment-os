@@ -62,6 +62,16 @@ export function CheckoutFlow({ jobId, options }: { jobId: string; options: Shipp
         setError(result.error);
         return;
       }
+
+      if (result.checkoutUrl) {
+        // Real Stripe session — leave this page entirely. The shipment
+        // is NOT paid yet at this point; only the webhook marks it
+        // paid once Stripe confirms the charge, after the customer
+        // completes checkout on Stripe's own page.
+        window.location.href = result.checkoutUrl;
+        return;
+      }
+
       setPaid(true);
       setPaymentNote(
         result.mocked

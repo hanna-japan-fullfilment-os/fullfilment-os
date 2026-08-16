@@ -192,6 +192,44 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: OK }
+  /packages/{id}/digital-twin:
+    get:
+      summary: Unified package view — weight, photos, hazards, inspections, chain of custody (Module 37)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /packages/{id}/handling-instructions:
+    get:
+      summary: Get per-item handling instructions (Module 39)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    patch:
+      summary: Set per-item handling instructions, upserts (Module 39)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                holdForFutureShipment: { type: boolean }
+                packagingPreference: { type: string, enum: [REMOVE_RETAIL_PACKAGING, PRESERVE_RETAIL_PACKAGING] }
+                addExtraProtection: { type: boolean }
+                photographBeforePacking: { type: boolean }
+                doNotOpen: { type: boolean }
+                separateFromOtherProducts: { type: boolean }
+                wantsReturnToSeller: { type: boolean }
+                disposeUnwantedInserts: { type: boolean }
+                removeInvoicesPromotionalMaterial: { type: boolean }
+                requestsQuantitySplit: { type: boolean }
+                notes: { type: string }
+      responses:
+        "200": { description: OK }
   /packages/{id}/photo:
     post:
       summary: Upload a package photo (staff only)
@@ -205,6 +243,58 @@ paths:
               type: object
               properties:
                 file: { type: string, format: binary }
+      responses:
+        "200": { description: OK }
+
+  /packages/{id}/inspection-request:
+    post:
+      summary: Request an inspection tier (Module 24, only while at the warehouse)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tier: { type: string, enum: [FREE, DETAILED, PREMIUM_VIDEO] }
+              required: [tier]
+      responses:
+        "200": { description: OK }
+
+  /staff/packages/{id}/inspections:
+    get:
+      summary: Full inspection history for a package (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Record a new inspection, append-only (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tier: { type: string, enum: [FREE, DETAILED, PREMIUM_VIDEO] }
+                checklist: { type: object }
+                videoUrl: { type: string }
+                overallResult: { type: string, enum: [PASSED, FAILED, NEEDS_REVIEW] }
+                notes: { type: string }
+                feeJpy: { type: integer }
+              required: [tier, checklist, overallResult]
+      responses:
+        "201": { description: Created }
+
+  /staff/inspection-queue:
+    get:
+      summary: Packages with a customer-requested inspection tier (staff only)
+      tags: [Staff]
       responses:
         "200": { description: OK }
 
@@ -234,6 +324,20 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: OK }
+  /consolidations/recommendations:
+    post:
+      summary: Cheapest/safest/fastest scenarios with a savings comparison (Module 22, advisory only)
+      tags: [Consolidation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageIds: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+      responses:
+        "200": { description: OK }
 
   /shipping/rates:
     get:
@@ -241,7 +345,8 @@ paths:
       tags: [Shipping]
       parameters:
         - { name: country, in: query, required: true, schema: { type: string } }
-        - { name: weight, in: query, required: true, schema: { type: integer }, description: "grams" }
+        - { name: weight, in: query, required: false, schema: { type: integer }, description: "grams — provide this or jobId" }
+        - { name: jobId, in: query, required: false, schema: { type: string, format: uuid }, description: "a PACKED job you own — preferred, computes billable weight server-side to match create_shipment_draft exactly" }
       responses:
         "200": { description: OK }
 
@@ -391,7 +496,7 @@ paths:
         "200": { description: OK }
   /staff/consolidations/{id}/confirm-packing:
     post:
-      summary: PACKING -> PACKED (staff only)
+      summary: PACKING -> PACKED (staff only) — one or more boxes (Module 20)
       tags: [Staff]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
@@ -401,8 +506,1930 @@ paths:
             schema:
               type: object
               properties:
-                boxId: { type: string, format: uuid }
-                actualWeightKg: { type: number }
+                boxes:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    properties:
+                      boxId: { type: string, format: uuid }
+                      actualWeightKg: { type: number }
+      responses:
+        "200": { description: OK }
+
+  /shopping-requests:
+    get:
+      summary: List the authenticated customer's own personal-shopping requests
+      tags: [Personal Shopping]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a personal-shopping request, any purchasing mode (Module 21, Module 31)
+      tags: [Personal Shopping]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string }
+                productUrl: { type: string }
+                screenshotUrl: { type: string }
+                size: { type: string }
+                color: { type: string }
+                model: { type: string }
+                budgetJpy: { type: integer }
+                preferredDeadline: { type: string, format: date }
+                purchaseMode:
+                  type: string
+                  enum: [BUY_FOR_ME, FIND_FOR_ME, NEGOTIATE_FOR_ME, BID_FOR_ME, VISIT_STORE_FOR_ME, RESERVE_FOR_ME]
+                modeDetails: { type: object, description: "Shape depends on purchaseMode — see migration 0050" }
+              required: [description]
+      responses:
+        "201": { description: Created }
+  /shopping-requests/{id}/cancel:
+    post:
+      summary: Cancel a request, only while still REQUESTED
+      tags: [Personal Shopping]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /quotations/{id}/approve:
+    post:
+      summary: Approve and pay a quotation (Stripe, BRL)
+      tags: [Personal Shopping]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /staff/shopping-requests:
+    get:
+      summary: Full staff queue of personal-shopping requests (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+  /staff/shopping-requests/{id}/quote:
+    post:
+      summary: Create a quotation for a request (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "201": { description: Created }
+  /staff/shopping-requests/{id}/start-purchasing:
+    post:
+      summary: Advance an approved request into purchasing (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/shopping-requests/{id}/mark-purchased:
+    post:
+      summary: Mark a request purchased, creating the resulting package (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /landed-cost/estimate:
+    post:
+      summary: Brazil landed-cost estimate — low/high range, not a point estimate (Module 23)
+      tags: [Landed Cost]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productPriceJpy: { type: integer }
+                domesticShippingJpy: { type: integer }
+                serviceFeeJpy: { type: integer }
+                insuranceJpy: { type: integer }
+                estimatedIntlShippingJpy: { type: integer }
+                intlShippingIsConfirmed: { type: boolean }
+                destinationState: { type: string }
+                weightG: { type: integer, description: "if provided, compares real shipping company rates at this weight" }
+              required: [productPriceJpy]
+      responses:
+        "200": { description: OK }
+
+  /concierge/ask:
+    post:
+      summary: AI shopping concierge — Claude with real web search (Module 26)
+      tags: [Concierge]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: string }
+                conversationHistory:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string }
+                imageBase64: { type: string }
+                imageMediaType: { type: string }
+              required: [message]
+      responses:
+        "200": { description: OK }
+
+  /listing-analyzer/analyze:
+    post:
+      summary: Translate and risk-flag a Mercari/Yahoo Auctions/Rakuma listing (Module 32)
+      tags: [Listing Analyzer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                listingUrl: { type: string }
+                listingText: { type: string }
+      responses:
+        "200": { description: OK }
+
+  /product-restrictions/check:
+    post:
+      summary: Pre-purchase restrictions compatibility check (Module 27)
+      tags: [Product Restrictions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hazards:
+                  type: object
+                  properties:
+                    containsBattery: { type: boolean }
+                    isFood: { type: boolean }
+                    isCosmetic: { type: boolean }
+                    isLiquid: { type: boolean }
+                    isAerosol: { type: boolean }
+                    isAlcohol: { type: boolean }
+                    isPerfume: { type: boolean }
+                    isPlantProduct: { type: boolean }
+                    isAnimalProduct: { type: boolean }
+                    containsMagnet: { type: boolean }
+                    isDangerousGoods: { type: boolean }
+                    isMedication: { type: boolean }
+                    isSupplement: { type: boolean }
+                    isFlammable: { type: boolean }
+                    requiresSpecialDocumentation: { type: boolean }
+                destinationCountry: { type: string }
+                description: { type: string }
+                merchant: { type: string }
+                weightG: { type: integer }
+                lengthCm: { type: number }
+                widthCm: { type: number }
+                heightCm: { type: number }
+              required: [hazards, destinationCountry]
+      responses:
+        "200": { description: OK }
+
+  /pre-purchase-risk/check:
+    post:
+      summary: Composite risk report — seller risk + product restrictions + shipping heuristics (Module 33)
+      tags: [Product Restrictions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hazards: { type: object, description: "Same shape as /product-restrictions/check plus isTemperatureSensitive, isPerishable, isHighCounterfeitRiskCategory" }
+                destinationCountry: { type: string }
+                description: { type: string }
+                merchant: { type: string }
+                weightG: { type: integer }
+                lengthCm: { type: number }
+                widthCm: { type: number }
+                heightCm: { type: number }
+                sellerRiskAssessmentId: { type: string, format: uuid }
+                noTrackingInJapan: { type: boolean }
+                longDomesticDeliveryExpected: { type: boolean }
+              required: [hazards, destinationCountry]
+      responses:
+        "200": { description: OK }
+
+  /price-intelligence/check:
+    post:
+      summary: Real price history + landed cost + Brazil reference price (Module 35)
+      tags: [Product Restrictions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productId: { type: string, format: uuid }
+                productName: { type: string }
+                currentPriceJpy: { type: integer }
+                destinationCountry: { type: string }
+                destinationState: { type: string }
+              required: [productName, currentPriceJpy, destinationCountry]
+      responses:
+        "200": { description: OK }
+
+  /admin/brazil-reference-prices:
+    get:
+      summary: List staff-researched Brazil reference prices (staff only, Module 35)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a reference price, manual research (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/brazil-reference-prices/{id}:
+    delete:
+      summary: Delete a reference price (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /wait-or-ship:
+    get:
+      summary: "Wait-or-ship decision engine — SHIP_NOW/WAIT recommendation with real pricing (Module 36)"
+      tags: [Product Restrictions]
+      responses:
+        "200": { description: OK }
+
+  /packaging-studio/compare:
+    post:
+      summary: Compare all five packaging policies' real price and risk effect (Module 38)
+      tags: [Product Restrictions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageIds: { type: array, items: { type: string, format: uuid } }
+                destinationCountry: { type: string }
+                carrier: { type: string }
+              required: [packageIds, destinationCountry, carrier]
+      responses:
+        "200": { description: OK }
+
+  /shipment-scenarios:
+    post:
+      summary: Three structurally different box-grouping plans, not carrier/price variations (Module 40)
+      tags: [Product Restrictions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageIds: { type: array, items: { type: string, format: uuid } }
+              required: [packageIds]
+      responses:
+        "200": { description: OK }
+
+  /claims:
+    get:
+      summary: List the authenticated customer's own claims
+      tags: [Claims]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Report a problem (Module 28)
+      tags: [Claims]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                claimType:
+                  type: string
+                  enum: [INCORRECT_ITEM, DAMAGED_PRODUCT, MISSING_ACCESSORY, SELLER_CANCELLATION, MARKETPLACE_DISPUTE, RETURN_TO_SELLER, INTERNATIONAL_SHIPPING_CLAIM, LOST_PACKAGE, CUSTOMS_DOCUMENTATION_PROBLEM]
+                description: { type: string }
+                requestedResolution: { type: string }
+                packageId: { type: string, format: uuid }
+                shipmentId: { type: string, format: uuid }
+              required: [claimType, description]
+      responses:
+        "201": { description: Created }
+  /claims/{id}:
+    get:
+      summary: Get a claim with its evidence and full timeline
+      tags: [Claims]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /claims/{id}/evidence:
+    post:
+      summary: Add evidence — only while not RESOLVED/REJECTED/CLOSED
+      tags: [Claims]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fileUrl: { type: string }
+                fileType: { type: string }
+                description: { type: string }
+              required: [fileUrl, fileType]
+      responses:
+        "201": { description: Created }
+
+  /staff/claims:
+    get:
+      summary: List every claim (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+  /staff/claims/{id}:
+    patch:
+      summary: Update status, deadline, fee, or refund (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/claims/{id}/events:
+    post:
+      summary: Log a manual action to the claim's timeline (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+                notes: { type: string }
+              required: [action]
+      responses:
+        "201": { description: Created }
+
+  /loyalty:
+    get:
+      summary: The authenticated customer's own tier, points balance, and transaction history (Module 30)
+      tags: [Loyalty]
+      responses:
+        "200": { description: OK }
+
+  /smart-box:
+    get:
+      summary: "Hanna Smart Box — what's the best way to send everything in my warehouse (Module 30)"
+      tags: [Loyalty]
+      responses:
+        "200": { description: OK }
+
+  /ledger:
+    get:
+      summary: Transparent financial ledger — every entry trigger-generated from a real payment event (Module 42)
+      tags: [Loyalty]
+      responses:
+        "200": { description: OK }
+
+  /wallet:
+    get:
+      summary: "Hanna Wallet — internal store credit, not a held-funds account (Module 43)"
+      tags: [Loyalty]
+      responses:
+        "200": { description: OK }
+
+  /consolidation-groups:
+    post:
+      summary: Create a shared-consolidation group, caller becomes admin (Module 44)
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                costAllocationMethod: { type: string, enum: [ACTUAL_WEIGHT, VOLUMETRIC, PRODUCT_VALUE, EQUAL_SHARE, CUSTOM] }
+              required: [name]
+      responses:
+        "201": { description: Created }
+  /consolidation-groups/{id}/members:
+    post:
+      summary: Invite a member (admin only, RLS-enforced)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerId: { type: string, format: uuid }
+              required: [customerId]
+      responses:
+        "201": { description: Created }
+  /consolidation-group-members/{memberId}/respond:
+    post:
+      summary: Accept or decline an invitation (restricted to the invitee's own row)
+      tags: [Discovery]
+      parameters: [{ name: memberId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accept: { type: boolean }
+      responses:
+        "200": { description: OK }
+  /consolidation-groups/{id}/contributions:
+    get:
+      summary: Full group detail — members and every contributed package
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Contribute one of the caller's own packages (accepted members only, RLS-enforced)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageId: { type: string, format: uuid }
+              required: [packageId]
+      responses:
+        "201": { description: Created }
+  /consolidation-groups/{id}/cost-shares:
+    post:
+      summary: Compute real cost-split shares from real package data — does not move money (Module 44)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                totalShippingCostJpy: { type: integer }
+              required: [totalShippingCostJpy]
+      responses:
+        "200": { description: OK }
+
+  /group-buys:
+    get:
+      summary: List every OPEN/MINIMUM_MET group-buy campaign (Module 45)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+  /group-buys/{id}/join:
+    post:
+      summary: Join a campaign — creates a PENDING_PAYMENT participation and a real Stripe checkout session
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quantity: { type: integer, default: 1 }
+                successUrl: { type: string }
+                cancelUrl: { type: string }
+              required: [successUrl, cancelUrl]
+      responses:
+        "201": { description: Created }
+
+  /staff/group-buys:
+    get:
+      summary: List every campaign regardless of status (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a group-buy campaign (staff only)
+      tags: [Staff]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                minParticipants: { type: integer }
+                maxParticipants: { type: integer }
+                deadline: { type: string, format: date }
+                estimatedPriceBrl: { type: number }
+                refundConditions: { type: string }
+                shippingEstimateDaysMin: { type: integer }
+                shippingEstimateDaysMax: { type: integer }
+              required: [title, minParticipants, deadline, estimatedPriceBrl, refundConditions]
+      responses:
+        "201": { description: Created }
+  /staff/group-buys/{id}/finalize:
+    post:
+      summary: "Finalize a campaign — CANCELLED refunds every paid participant to their Hanna Wallet (staff only)"
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                outcome: { type: string, enum: [FINALIZED, CANCELLED] }
+              required: [outcome]
+      responses:
+        "200": { description: OK }
+
+  /sourcing-requests:
+    get:
+      summary: List the authenticated customer's own sourcing requests (Module 46)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create an ongoing sourcing request, checked on a schedule
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string }
+                maxPriceBrl: { type: number }
+                conditionRequirement: { type: string }
+                autoApprovalEnabled: { type: boolean }
+                autoApprovalBudgetBrl: { type: number }
+              required: [description]
+      responses:
+        "201": { description: Created }
+  /sourcing-requests/{id}/findings:
+    get:
+      summary: List findings for a sourcing request (restricted to its own owner via RLS)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /sourcing-requests/{id}/status:
+    patch:
+      summary: Update a sourcing request's status (restricted to its own owner via RLS)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [ACTIVE, PAUSED, FULFILLED, CANCELLED] }
+              required: [status]
+      responses:
+        "200": { description: OK }
+
+  /image-identification/identify:
+    post:
+      summary: "Identify a product from an uploaded image — confidence-calibrated, flags low confidence for human review (Module 47)"
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                imageBase64: { type: string }
+                imageMediaType: { type: string }
+                imageUrl: { type: string }
+              required: [imageBase64, imageMediaType, imageUrl]
+      responses:
+        "201": { description: Created }
+
+  /recommendation-confidence/{referenceId}:
+    get:
+      summary: "Real confidence score, evidence, and missing information for an assessed recommendation (Module 70)"
+      tags: [Discovery]
+      parameters: [{ name: referenceId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /staff/warehouse-exceptions:
+    get:
+      summary: Every open/in-progress warehouse exception (staff only, Module 73)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a warehouse exception with a real owner, deadline, and resolution path
+      tags: [Staff]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                exceptionType:
+                  type: string
+                  enum: [UNKNOWN_RECIPIENT, TRACKING_NOT_REGISTERED, DAMAGED_ARRIVAL, WRONG_PRODUCT, MISSING_PRODUCT, RESTRICTED_PRODUCT, DANGEROUS_GOODS, EXCESSIVE_DIMENSIONS, UNPAID_ORDER, STORAGE_DEADLINE_REACHED, SELLER_INVOICE_MISSING, CUSTOMER_INSTRUCTIONS_UNCLEAR, CUSTOMS_INFORMATION_INCOMPLETE]
+                packageId: { type: string, format: uuid }
+                customerId: { type: string, format: uuid }
+                description: { type: string }
+                ownerId: { type: string, format: uuid }
+                deadline: { type: string, format: date-time }
+              required: [exceptionType, description]
+      responses:
+        "201": { description: Created }
+  /staff/warehouse-exceptions/{id}/assign:
+    post:
+      summary: Assign an owner to an exception (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ownerId: { type: string, format: uuid }
+              required: [ownerId]
+      responses:
+        "200": { description: OK }
+  /staff/warehouse-exceptions/{id}/resolve:
+    post:
+      summary: Resolve or mark an exception unresolvable (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resolutionNotes: { type: string }
+                status: { type: string, enum: [RESOLVED, CANNOT_RESOLVE] }
+              required: [resolutionNotes, status]
+      responses:
+        "200": { description: OK }
+  /staff/warehouse-exceptions/detect:
+    post:
+      summary: "Scan for auto-detectable exceptions (unknown recipient, storage deadline reached) — skips existing open ones"
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+
+  /staff/fraud-review:
+    get:
+      summary: Every open/in-review fraud flag, highest risk first (staff only, Module 74)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: "Manually flag a customer for one of 11 real risk types — 8 of which are only ever created this way"
+      tags: [Staff]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                riskType:
+                  type: string
+                  enum: [STOLEN_PAYMENT_METHOD, CHARGEBACK, ACCOUNT_TAKEOVER, RESHIPPING_FRAUD, COUNTERFEIT_DECLARATION, PROHIBITED_PRODUCT, SUSPICIOUS_HIGH_VALUE, MULTIPLE_ACCOUNTS, MISMATCHED_IDENTITY, ILLEGAL_UNDERVALUATION_REQUEST, SELLER_COLLUSION_PATTERN]
+                customerId: { type: string, format: uuid }
+                referenceType: { type: string }
+                referenceId: { type: string, format: uuid }
+                riskScore: { type: integer, minimum: 0, maximum: 100 }
+                riskSignals:
+                  type: array
+                  items: { type: string }
+                description: { type: string }
+              required: [riskType, riskScore, description]
+      responses:
+        "201": { description: Created }
+  /staff/fraud-review/{id}/resolve:
+    post:
+      summary: Resolve a fraud flag (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resolutionNotes: { type: string }
+                status: { type: string, enum: [CLEARED, CONFIRMED_ABUSE, ACCOUNT_ACTIONED] }
+              required: [resolutionNotes, status]
+      responses:
+        "200": { description: OK }
+  /staff/fraud-review/detect:
+    post:
+      summary: "Scan for real, detectable risk signals (high-value purchases, prohibited products, seller collusion) — skips existing open flags"
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+
+  /customer-service-memory:
+    get:
+      summary: The caller's own stored operational preferences, if any (Module 79)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    patch:
+      summary: "Save standing preferences — an upsert, always customer-editable"
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                wantsOriginalPackaging: { type: boolean, nullable: true }
+                acceptsMinorCosmeticDamage: { type: boolean, nullable: true }
+                collectsSealedItems: { type: boolean, nullable: true }
+                keepInvoicesAndDocumentation: { type: boolean, nullable: true }
+                preferredCarrier: { type: string, nullable: true }
+                carrierPriceThresholdBrl: { type: number, nullable: true }
+                notes: { type: string, nullable: true }
+      responses:
+        "200": { description: OK }
+
+  /services:
+    get:
+      summary: The caller's own service requests (Module 81)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: "Request a specialized service — authentication, cleaning, repair, and eleven others"
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageId: { type: string, format: uuid }
+                serviceType:
+                  type: string
+                  enum: [AUTHENTICATION, ELECTRONICS_TESTING, CLOTHING_MEASUREMENTS, SNEAKER_CONDITION_INSPECTION, WATCH_INSPECTION, BEAUTY_INGREDIENT_ANALYSIS, COLLECTIBLE_GRADING_PREPARATION, JAPANESE_WARRANTY_REGISTRATION, ENGRAVING, GIFT_WRAPPING, REPAIR, CLEANING, PROFESSIONAL_PHOTOGRAPHY]
+                customerNotes: { type: string }
+              required: [packageId, serviceType]
+      responses:
+        "201": { description: Created }
+  /staff/services:
+    get:
+      summary: Every active (non-terminal) service request (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+  /staff/services/{id}/confirm:
+    post:
+      summary: Confirm a real provider and price for a service request (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                providerName: { type: string }
+                priceJpy: { type: number }
+              required: [providerName, priceJpy]
+      responses:
+        "200": { description: OK }
+  /services/{id}/checkout:
+    post:
+      summary: Start real Stripe checkout for the confirmed service price
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/services/{id}/complete:
+    post:
+      summary: Mark the service itself done (item may still be with the provider)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                staffNotes: { type: string }
+      responses:
+        "200": { description: OK }
+  /staff/services/{id}/return-to-warehouse:
+    post:
+      summary: "Confirm the item is genuinely back in the warehouse — moves the real package status, enforced server-side"
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                returnPackageStatus: { type: string }
+              required: [returnPackageStatus]
+      responses:
+        "200": { description: OK }
+
+  /service-level-commitments:
+    get:
+      summary: All five real, staff-editable processing-time commitments (Module 82)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+  /packages/{id}/inspection-sla:
+    get:
+      summary: "Real on-track/at-risk/missed status for a package's detailed inspection"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /claims/{id}/response-sla:
+    get:
+      summary: "Real on-track/at-risk/missed status for a claim's first response"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /performance-guarantee-credits:
+    get:
+      summary: "The caller's own performance guarantee credits (Module 83)"
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+  /staff/performance-guarantee-credits/detect:
+    post:
+      summary: "Scan for missed commitments under Hanna's control and issue real wallet credits — skips already-credited operations"
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+
+  /sustainability:
+    get:
+      summary: "Real, computed consolidation/packaging sustainability metrics — not estimates (Module 84)"
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+
+  /shopping-requests/{id}/timeline:
+    get:
+      summary: "Real composed order timeline across the request/quotation/package/consolidation/shipment chain (Module 87)"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /beauty-intelligence/{productId}:
+    get:
+      summary: "Cross-reference a product's beauty fields against the caller's own beauty profile (Module 48)"
+      tags: [Discovery]
+      parameters: [{ name: productId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /routine-templates:
+    get:
+      summary: List every routine template with its ordered steps (Module 49)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+
+  /routines:
+    get:
+      summary: List the authenticated customer's own routines
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Start a routine from a template — creates one tagged personal_shopping_request per step
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                templateId: { type: string, format: uuid }
+                name: { type: string }
+              required: [templateId, name]
+      responses:
+        "201": { description: Created }
+  /routines/{id}:
+    get:
+      summary: "Routine detail — step statuses, real running landed-cost total, ingredient compatibility issues"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /subscriptions:
+    get:
+      summary: List the authenticated customer's own subscriptions (Module 50)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Start tracking a repeat-use product for reorder reminders
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productId: { type: string, format: uuid }
+                estimatedDurationDays: { type: integer }
+                lastPurchaseDate: { type: string, format: date }
+                bundleName: { type: string }
+                autoReplenishEnabled: { type: boolean }
+              required: [productId, estimatedDurationDays, lastPurchaseDate]
+      responses:
+        "201": { description: Created }
+
+  /gift-requests:
+    get:
+      summary: List the authenticated customer's own gift requests (Module 51)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Start planning a gift
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recipientName: { type: string }
+                occasion: { type: string }
+                budgetBrl: { type: number }
+                interests: { type: string }
+                targetDeliveryDate: { type: string, format: date }
+                preferredStyle: { type: string }
+                giftWrapping: { type: boolean }
+                storyCardRequested: { type: boolean }
+                giftReceipt: { type: boolean }
+              required: [recipientName]
+      responses:
+        "201": { description: Created }
+  /gift-requests/{id}/suggestions:
+    get:
+      summary: "Real gift ideas from Module 26/34's AI concierge, using this gift's own context (restricted to its owner via RLS)"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /gift-requests/{id}/select:
+    post:
+      summary: Turn a chosen suggestion into a real personal_shopping_request through Module 21's pipeline
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "201": { description: Created }
+
+  /products/{id}/cultural-cards:
+    get:
+      summary: The cultural explanation cards attached to one product (Module 52)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /admin/cultural-cards:
+    get:
+      summary: Full cultural explanation card library (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a card to the library (staff only)
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                category:
+                  type: string
+                  enum: [OMAMORI_MEANINGS, REGIONAL_SPECIALTIES, SEASONAL_PACKAGING, LIMITED_EDITION_COLLABORATIONS, TRADITIONAL_MATERIALS, PRODUCT_USAGE_CONVENTIONS, JAPANESE_SIZING, COLLECTOR_TERMINOLOGY, GIFT_ETIQUETTE]
+                title: { type: string }
+                explanationPt: { type: string }
+                explanationEn: { type: string }
+              required: [category, title, explanationPt]
+      responses:
+        "201": { description: Created }
+  /admin/products/{productId}/cultural-cards/{cardId}:
+    post:
+      summary: Attach a card to a product (staff only)
+      tags: [Admin]
+      parameters:
+        - { name: productId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201": { description: Created }
+    delete:
+      summary: Detach a card from a product (staff only)
+      tags: [Admin]
+      parameters:
+        - { name: productId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK }
+
+  /shipments/{id}/delivery-estimate:
+    get:
+      summary: "Real probability percentiles from completed-delivery history, or a labeled stated-range fallback (Module 53)"
+      tags: [Shipments]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /delay-notices:
+    get:
+      summary: List the authenticated customer's own delay notices (Module 54)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Write a delay notice (staff only) — why, who controls it, what Hanna has done, what's available
+      tags: [Staff]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerId: { type: string, format: uuid }
+                referenceType: { type: string, enum: [SHOPPING_REQUEST, QUOTATION, PACKAGE, SHIPMENT, CLAIM, GROUP_BUY] }
+                referenceId: { type: string, format: uuid }
+                stage: { type: string }
+                reason: { type: string }
+                whoCurrentlyControls: { type: string }
+                whatHannaHasDone: { type: string }
+                whatActionIsAvailable: { type: string }
+                newEstimatedDate: { type: string, format: date }
+                compensationMayApply: { type: boolean }
+                compensationNote: { type: string }
+              required: [customerId, referenceType, referenceId, stage, reason, whoCurrentlyControls, whatHannaHasDone, whatActionIsAvailable]
+      responses:
+        "201": { description: Created }
+  /delay-notices/{id}/resolve:
+    post:
+      summary: Mark a delay notice resolved (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /staff/overdue-items:
+    get:
+      summary: Real overdue candidates from real date comparisons — a review queue, not a customer notification (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+
+  /notification-preferences:
+    get:
+      summary: The authenticated customer's own notification preferences (Module 55)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    patch:
+      summary: Set per-event notification channel preferences
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                eventType:
+                  type: string
+                  enum: [PURCHASE_COMPLETED, SELLER_SHIPPED, PACKAGE_ARRIVED, INSPECTION_COMPLETED, PROBLEM_DETECTED, FREE_STORAGE_DEADLINE_APPROACHING, CONSOLIDATION_RECOMMENDATION_READY, SHIPPING_QUOTATION_READY, EXCHANGE_RATE_TARGET_REACHED, CUSTOMS_UPDATE, DELIVERY_ATTEMPT, PRICE_DROP, RESTOCK, AUCTION_ENDING, REFUND_ISSUED]
+                whatsappEnabled: { type: boolean }
+                emailEnabled: { type: boolean }
+                smsEnabled: { type: boolean }
+                appEnabled: { type: boolean }
+                dashboardOnly: { type: boolean }
+              required: [eventType]
+      responses:
+        "200": { description: OK }
+
+  /staff/handoffs:
+    get:
+      summary: Every non-resolved human handoff (staff only, Module 57)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a handoff — detected issue, real context assembled at read time
+      tags: [Staff]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerId: { type: string, format: uuid }
+                triggerSource: { type: string, enum: [WHATSAPP, MANUAL, CLAIM, DELAY] }
+                detectedIssue: { type: string }
+                referenceType: { type: string, enum: [SHOPPING_REQUEST, QUOTATION, PACKAGE, SHIPMENT, CLAIM, GROUP_BUY] }
+                referenceId: { type: string, format: uuid }
+                customerPreferredResolution: { type: string }
+              required: [customerId, triggerSource, detectedIssue]
+      responses:
+        "201": { description: Created }
+  /staff/handoffs/{id}/context:
+    get:
+      summary: "Full assembled context — customer info, order history, packages, messages, deadlines, suggested actions"
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/handoffs/{id}/resolve:
+    post:
+      summary: Mark a handoff resolved (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /protection-tiers:
+    get:
+      summary: All four customer protection tiers with their included features (Module 58)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+
+  /packages/{id}/protection:
+    get:
+      summary: The package's current protection tier selection, if any
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: "Select a protection tier — real composition: sets the linked Module 24 inspection tier"
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tierKey: { type: string, enum: [BASIC, PURCHASE, FULL, COLLECTOR] }
+              required: [tierKey]
+      responses:
+        "200": { description: OK }
+
+  /staff/packages/{id}/unboxing-evidence:
+    post:
+      summary: Start a new unboxing evidence record for a package (staff only, Module 59)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "201": { description: Created }
+  /staff/unboxing-evidence/{recordId}/items:
+    get:
+      summary: The record with all its evidence items (staff only)
+      tags: [Staff]
+      parameters: [{ name: recordId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Set (upsert) one evidence item on a record (staff only)
+      tags: [Staff]
+      parameters: [{ name: recordId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                evidenceType: { type: string, enum: [PACKAGE_CONDITION_BEFORE_OPENING, SHIPPING_LABEL, CONTINUOUS_OPENING_VIDEO, CONTENTS, SERIAL_NUMBERS, VISIBLE_DAMAGE, ACCESSORIES, PACKING_SLIP] }
+                mediaUrl: { type: string }
+                notes: { type: string }
+              required: [evidenceType]
+      responses:
+        "200": { description: OK }
+  /packages/{id}/unboxing-evidence:
+    get:
+      summary: The package's unboxing evidence record and items (restricted to its own owner via RLS)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /packages/{id}/return-request:
+    get:
+      summary: "The package's return evaluation plus originalPaidBrl, traced through Module 42's real ledger (Module 61)"
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Start evaluating a return to the seller while the item is still in Japan
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "201": { description: Created }
+  /staff/return-requests/{id}:
+    patch:
+      summary: Set the return's financial breakdown and status (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [EVALUATING, RETURN_REQUESTED, RETURNED_TO_SELLER, REFUND_RECEIVED, ALTERNATIVE_CHOSEN, CANCELLED] }
+                sellerReturnDeadline: { type: string, format: date }
+                sellerAcceptanceRequirements: { type: string }
+                estimatedJpReturnShippingJpy: { type: number }
+                hannaHandlingFeeJpy: { type: number }
+                sellerRefundAmountJpy: { type: number }
+                nonRefundableNotes: { type: string }
+                alternativeChosen: { type: string }
+      responses:
+        "200": { description: OK }
+
+  /packages/{id}/disposition:
+    get:
+      summary: The package's current disposition request, if any (Module 62)
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: "Choose a disposition — RETURN_TO_SELLER composes a real Module 61 return request"
+      tags: [Packages]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dispositionType: { type: string, enum: [RELIST_JP_MARKETPLACE, SELL_TO_HANNA_CUSTOMER, RETURN_TO_SELLER, DONATE, RECYCLE, DISPOSE, HOLD_FOR_FUTURE_SHIPMENT] }
+              required: [dispositionType]
+      responses:
+        "201": { description: Created }
+  /staff/disposition-requests/{id}:
+    patch:
+      summary: Set the disposition's status, resale fee, and proceeds (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [REQUESTED, IN_PROGRESS, COMPLETE, CANCELLED] }
+                resaleFeeJpy: { type: number }
+                proceedsJpy: { type: number }
+                notes: { type: string }
+      responses:
+        "200": { description: OK }
+
+  /marketplace/listings:
+    get:
+      summary: Every active marketplace listing, with real composed photo/product/weight data (Module 63)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: List a package for sale to other Hanna customers
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                packageId: { type: string, format: uuid }
+                priceBrl: { type: number }
+                description: { type: string }
+                dispositionRequestId: { type: string, format: uuid }
+              required: [packageId, priceBrl]
+      responses:
+        "201": { description: Created }
+  /marketplace/listings/{id}:
+    get:
+      summary: Full listing detail including real inspection result
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /marketplace/listings/{id}/cancel:
+    post:
+      summary: Cancel a listing (restricted to its own seller via RLS)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /marketplace/listings/{id}/purchase:
+    post:
+      summary: "Start a real Stripe Checkout for this listing — ownership only reassigns after the webhook confirms payment"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /business-accounts:
+    get:
+      summary: The authenticated user's own business accounts (Module 64)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a business account — creator becomes its first OWNER atomically
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                companyName: { type: string }
+                businessType: { type: string, enum: [RETAILER, BEAUTY_SALON, COLLECTIBLE_STORE, FASHION_BOUTIQUE, CONTENT_CREATOR, RESTAURANT, SPECIALTY_IMPORTER, PROFESSIONAL_BUYER] }
+                taxId: { type: string }
+              required: [companyName, businessType]
+      responses:
+        "201": { description: Created }
+  /business-accounts/{id}/members:
+    get:
+      summary: Fellow members of this business account
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a member with a role and optional approval limit (owner only)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: { type: string, format: uuid }
+                role: { type: string, enum: [OWNER, APPROVER, MEMBER] }
+                approvalLimitBrl: { type: number }
+              required: [userId, role]
+      responses:
+        "201": { description: Created }
+  /business-accounts/{id}/purchase-orders:
+    get:
+      summary: This business account's purchase orders
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a draft purchase order with line items
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                costCenter: { type: string }
+                lineItems:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      description: { type: string }
+                      quantity: { type: integer }
+                      estimatedUnitPriceBrl: { type: number }
+              required: [lineItems]
+      responses:
+        "201": { description: Created }
+  /purchase-orders/{id}/submit:
+    post:
+      summary: Apply the real approval-limit rule — auto-approve within limit, else escalate
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /purchase-orders/{id}/approve:
+    post:
+      summary: Approve a pending purchase order (owner/approver only, enforced server-side)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /admin/partners:
+    get:
+      summary: All white-label partners (staff only, Module 66)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a partner
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                partnerName: { type: string }
+                partnerType: { type: string, enum: [JAPANESE_RETAILER, BRAZILIAN_STORE, INFLUENCER, TRAVEL_COMPANY, BEAUTY_PROFESSIONAL, MARKETPLACE_COMMUNITY] }
+                contactEmail: { type: string }
+              required: [partnerName, partnerType, contactEmail]
+      responses:
+        "201": { description: Created }
+  /admin/partners/{id}/members:
+    post:
+      summary: Add a partner member
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: { type: string, format: uuid }
+                role: { type: string, enum: [ADMIN, STAFF] }
+              required: [userId, role]
+      responses:
+        "201": { description: Created }
+  /admin/partners/{id}/revenue-share-rate:
+    patch:
+      summary: "Set a partner's revenue share rate (real ADMIN session required, enforced by a database trigger)"
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rate: { type: number }
+              required: [rate]
+      responses:
+        "200": { description: OK }
+
+  /partners/mine:
+    get:
+      summary: The caller's own partner memberships
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+  /partners/{id}/claim-referral:
+    post:
+      summary: Claim attribution to a partner — succeeds exactly once per customer
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /partners/{id}/customer-overview:
+    get:
+      summary: "Real, scoped customer data exchange — order status for referred customers only (verify-then-elevate access pattern)"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /warehouse-appointments:
+    get:
+      summary: The caller's own warehouse appointments (Module 67)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Request a warehouse pickup or local Japan delivery appointment
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                appointmentType: { type: string, enum: [PICKUP, LOCAL_DELIVERY] }
+                scheduledAt: { type: string, format: date-time }
+                packageIds:
+                  type: array
+                  items: { type: string, format: uuid }
+                deliveryDestinationType: { type: string, enum: [HOTEL, AIRPORT, TEMPORARY_RESIDENCE] }
+                deliveryAddress: { type: string }
+                notes: { type: string }
+              required: [appointmentType, scheduledAt, packageIds]
+      responses:
+        "201": { description: Created }
+  /staff/warehouse-appointments:
+    get:
+      summary: Every upcoming appointment (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+  /staff/warehouse-appointments/{id}/confirm:
+    post:
+      summary: Confirm a requested appointment (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/warehouse-appointments/{id}/complete:
+    post:
+      summary: "Complete an appointment with real identity verification — enforced server-side, not just RLS"
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                identityVerificationMethod: { type: string }
+              required: [identityVerificationMethod]
+      responses:
+        "200": { description: OK }
+
+  /store-visits:
+    get:
+      summary: The caller's own store-in-Japan requests (Module 68)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Submit a request for an item unavailable online
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string }
+              required: [description]
+      responses:
+        "201": { description: Created }
+  /staff/store-visits:
+    get:
+      summary: Every active store-in-Japan request (staff only)
+      tags: [Staff]
+      responses:
+        "200": { description: OK }
+  /staff/store-visits/{id}/confirm-availability:
+    post:
+      summary: Confirm real-world availability and set the service fee (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serviceFeeJpy: { type: number }
+              required: [serviceFeeJpy]
+      responses:
+        "200": { description: OK }
+  /store-visits/{id}/authorize-spending:
+    post:
+      summary: Authorize a real spending ceiling (must cover the confirmed service fee)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                spendingLimitJpy: { type: number }
+              required: [spendingLimitJpy]
+      responses:
+        "200": { description: OK }
+  /staff/store-visits/{id}/media:
+    post:
+      summary: Upload live photo/video evidence from the store visit (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mediaType: { type: string, enum: [PHOTO, VIDEO] }
+                mediaUrl: { type: string }
+                notes: { type: string }
+              required: [mediaType, mediaUrl]
+      responses:
+        "201": { description: Created }
+  /store-visits/{id}/media:
+    get:
+      summary: The request's live media (restricted to its own owner via RLS)
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/store-visits/{id}/record-finding:
+    post:
+      summary: Record the real observed in-store price (staff only, re-callable to correct a price)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                observedPriceJpy: { type: number }
+              required: [observedPriceJpy]
+      responses:
+        "200": { description: OK }
+  /store-visits/{id}/approve:
+    post:
+      summary: "Approve the exact item — rejects if observed price + service fee exceeds the authorized limit"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /store-visits/{id}/purchase-checkout:
+    post:
+      summary: Start real Stripe checkout for the final approved amount
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /limited-releases:
+    get:
+      summary: Every limited release — launch calendar (Module 69)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+  /admin/limited-releases:
+    post:
+      summary: Create a limited release (staff only)
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productName: { type: string }
+                description: { type: string }
+                launchAt: { type: string, format: date-time }
+                entryDeadline: { type: string, format: date-time }
+                quantityAvailable: { type: integer }
+                priceJpy: { type: number }
+              required: [productName, launchAt, entryDeadline, quantityAvailable, priceJpy]
+      responses:
+        "201": { description: Created }
+  /admin/limited-releases/{id}/open-entries:
+    post:
+      summary: Open entries for a release (staff only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /limited-releases/{id}/enter:
+    post:
+      summary: "Enter a lottery — a real upfront Stripe charge, automatically refunded if unsuccessful"
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                backupChoiceNotes: { type: string }
+      responses:
+        "200": { description: OK }
+  /limited-releases/{id}/my-entry:
+    get:
+      summary: The caller's own entry status for a release, if any
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /admin/limited-releases/{id}/run-drawing:
+    post:
+      summary: "Run the real fair drawing — winners selected, losers automatically refunded (staff only)"
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /wishlist:
+    get:
+      summary: List the authenticated customer's wishlist (Module 29)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add an item to the wishlist
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                productId: { type: string, format: uuid }
+                externalUrl: { type: string }
+                externalName: { type: string }
+                description: { type: string }
+                targetPriceJpy: { type: integer }
+                notifyOnRestock: { type: boolean }
+                notifyOnPriceDrop: { type: boolean }
+                notes: { type: string }
+      responses:
+        "201": { description: Created }
+  /wishlist/{id}:
+    delete:
+      summary: Remove an item from the wishlist
+      tags: [Discovery]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /collections:
+    get:
+      summary: List published collections
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+  /collections/{slug}:
+    get:
+      summary: Get a collection with its items
+      tags: [Discovery]
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+
+  /trending:
+    get:
+      summary: Trending products, computed from real internal activity (Module 29)
+      tags: [Discovery]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, default: 30 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 10 } }
+      responses:
+        "200": { description: OK }
+
+  /admin/collections:
+    get:
+      summary: List all collections including drafts (staff only)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a collection (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/collections/{id}:
+    patch:
+      summary: Update a collection (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /admin/collections/{id}/items:
+    post:
+      summary: Add an item to a collection (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "201": { description: Created }
+  /admin/collections/{id}/items/{itemId}:
+    delete:
+      summary: Remove an item from a collection (ADMIN only)
+      tags: [Admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK }
+
+  /collections/mine:
+    get:
+      summary: The caller's own creator collections (Module 65)
+      tags: [Discovery]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Create a public creator collection — no ADMIN required, unlike /admin/collections
+      tags: [Discovery]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                slug: { type: string }
+                description: { type: string }
+                isPublished: { type: boolean }
+              required: [title, slug, isPublished]
+      responses:
+        "201": { description: Created }
+  /admin/collections/{id}/commission-rate:
+    patch:
+      summary: "Set a creator's commission rate (ADMIN only — enforced by a database trigger, not just this route)"
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rate: { type: number }
+              required: [rate]
       responses:
         "200": { description: OK }
 
@@ -528,6 +2555,31 @@ paths:
       responses:
         "200": { description: OK }
 
+  /admin/landed-cost-rules:
+    get:
+      summary: List Brazil landed-cost tax rules (staff only, Module 23)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Add a rule version (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/landed-cost-rules/{id}:
+    patch:
+      summary: Update a rule (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: Delete a rule (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
   /admin/prohibited-items:
     get:
       summary: List prohibited-item rules (staff only)
@@ -553,6 +2605,84 @@ paths:
       responses:
         "200": { description: OK }
 
+  /admin/carrier-restrictions:
+    get:
+      summary: List per-carrier hazard restrictions (staff only, Module 27)
+      tags: [Admin]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Upsert a restriction, keyed by (carrier, hazardCategory) (ADMIN only)
+      tags: [Admin]
+      responses:
+        "201": { description: Created }
+  /admin/carrier-restrictions/{id}:
+    delete:
+      summary: Delete a restriction (ADMIN only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+
+  /staff/seller-risk:
+    get:
+      summary: Search Hanna's internal seller-risk intelligence (Module 25, staff only)
+      tags: [Staff]
+      parameters: [{ name: q, in: query, required: false, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Upsert a seller risk assessment, keyed by (marketplace, sellerIdentifier) (staff only)
+      tags: [Staff]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                marketplace: { type: string }
+                sellerIdentifier: { type: string }
+                sellerRating: { type: string }
+                transactionCount: { type: integer }
+                accountAgeEstimate: { type: string }
+                negativeReviewPatterns: { type: boolean }
+                negativeReviewNotes: { type: string }
+                suspiciousWording: { type: boolean }
+                suspiciousWordingNotes: { type: string }
+                stockPhotoUsage: { type: boolean }
+                priceBelowMarket: { type: boolean }
+                returnsAvailable: { type: boolean }
+                estimatedCounterfeitRisk: { type: string, enum: [LOW, MEDIUM, HIGH] }
+                hannaRecommendation: { type: string, enum: [LOW, MEDIUM, HIGH] }
+                notes: { type: string }
+              required: [marketplace, sellerIdentifier, estimatedCounterfeitRisk, hannaRecommendation]
+      responses:
+        "201": { description: Created }
+  /staff/seller-risk/{id}:
+    get:
+      summary: Get one seller risk assessment (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK }
+  /staff/shopping-requests/{id}/link-seller-risk:
+    post:
+      summary: Link an assessment to a request, making it visible to that request's customer (staff only)
+      tags: [Staff]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assessmentId: { type: string, format: uuid }
+              required: [assessmentId]
+      responses:
+        "200": { description: OK }
+
   /admin/users:
     get:
       summary: List every account on the platform (staff only)
@@ -572,6 +2702,40 @@ paths:
               type: object
               properties:
                 role: { type: string, enum: [CUSTOMER, WAREHOUSE, ADMIN] }
+      responses:
+        "200": { description: OK }
+
+  /admin/users/{id}/membership:
+    patch:
+      summary: Change a customer's membership tier (staff only — the guard trigger is the real enforcement)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tier: { type: string, enum: [FREE, PLUS, CONCIERGE] }
+              required: [tier]
+      responses:
+        "200": { description: OK }
+  /admin/users/{id}/loyalty-points:
+    post:
+      summary: Manually adjust a customer's points balance, positive or negative (staff only)
+      tags: [Admin]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                points: { type: integer }
+                notes: { type: string }
+              required: [points, notes]
       responses:
         "200": { description: OK }
 

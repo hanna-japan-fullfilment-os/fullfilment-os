@@ -19,28 +19,22 @@ export interface BoxSuggestion {
 }
 
 /**
- * Sums weight and volume across every package in a job — falling back
- * to the matched product's defaults (Module 8) for any package that
- * wasn't individually weighed/measured — then picks the smallest active
- * box (Module 7) that fits both the weight and a padded volume budget.
- * Boxes are checked smallest-first by volume, so the first fit is also
- * the smallest fit.
+ * The actual fitting logic, as a pure function over package data — no
+ * database access, so it can be reused both for an existing
+ * consolidation job (selectBoxForJob below) AND for a candidate set of
+ * packages that don't have a job yet (Module 22's Smart Consolidation,
+ * which needs to estimate box/cost BEFORE a customer commits to
+ * creating one). Boxes are checked smallest-first by volume, so the
+ * first fit is also the smallest fit.
  */
-export async function selectBoxForJob(supabase: SupabaseClient, jobId: string): Promise<BoxSuggestion> {
-  const [{ data: jobPackages }, { data: boxes }] = await Promise.all([
-    supabase
-      .from("consolidation_job_packages")
-      .select("packages(*, products(*))")
-      .eq("job_id", jobId)
-      .returns<JobPackageRow[]>(),
-    supabase.from("boxes").select("*").eq("active", true).returns<Box[]>(),
-  ]);
-
+export function fitBoxForPackages(
+  packages: (Package & { products: Product | null })[],
+  boxes: Box[]
+): BoxSuggestion {
   let totalWeightG = 0;
   let totalVolumeCm3 = 0;
 
-  for (const row of jobPackages ?? []) {
-    const p = row.packages;
+  for (const p of packages) {
     const product = p.products;
 
     totalWeightG += p.weight_g ?? product?.weight_g ?? 0;
@@ -51,9 +45,9 @@ export async function selectBoxForJob(supabase: SupabaseClient, jobId: string): 
     totalVolumeCm3 += length * width * height;
   }
 
-  const sortedBoxes = (boxes ?? []).sort(
-    (a, b) => a.length_cm * a.width_cm * a.height_cm - b.length_cm * b.width_cm * b.height_cm
-  );
+  const sortedBoxes = boxes
+    .slice()
+    .sort((a, b) => a.length_cm * a.width_cm * a.height_cm - b.length_cm * b.width_cm * b.height_cm);
 
   const fit = sortedBoxes.find((box) => {
     const boxVolume = box.length_cm * box.width_cm * box.height_cm * PACKING_EFFICIENCY;
@@ -67,6 +61,26 @@ export async function selectBoxForJob(supabase: SupabaseClient, jobId: string): 
     totalVolumeCm3,
     needsManualReview: !fit,
   };
+}
+
+/**
+ * Sums weight and volume across every package in a job — falling back
+ * to the matched product's defaults (Module 8) for any package that
+ * wasn't individually weighed/measured — then picks the smallest active
+ * box (Module 7) that fits both the weight and a padded volume budget.
+ */
+export async function selectBoxForJob(supabase: SupabaseClient, jobId: string): Promise<BoxSuggestion> {
+  const [{ data: jobPackages }, { data: boxes }] = await Promise.all([
+    supabase
+      .from("consolidation_job_packages")
+      .select("packages(*, products(*))")
+      .eq("job_id", jobId)
+      .returns<JobPackageRow[]>(),
+    supabase.from("boxes").select("*").eq("active", true).returns<Box[]>(),
+  ]);
+
+  const packages = (jobPackages ?? []).map((row) => row.packages);
+  return fitBoxForPackages(packages, boxes ?? []);
 }
 
 export interface PackingQueueJob extends ConsolidationJob {
@@ -90,16 +104,19 @@ export async function startPacking(supabase: SupabaseClient, jobId: string): Pro
   return { error: error?.message ?? null };
 }
 
+export interface BoxAssignment {
+  boxId: string;
+  actualWeightKg: number;
+}
+
 export async function confirmPacking(
   supabase: SupabaseClient,
   jobId: string,
-  boxId: string,
-  actualWeightKg: number
+  boxAssignments: BoxAssignment[]
 ): Promise<{ error: string | null }> {
   const { error } = await supabase.rpc("confirm_packing", {
     p_job_id: jobId,
-    p_box_id: boxId,
-    p_actual_weight_kg: actualWeightKg,
+    p_box_assignments: boxAssignments.map((b) => ({ boxId: b.boxId, actualWeightKg: b.actualWeightKg })),
   });
   return { error: error?.message ?? null };
 }

@@ -23,6 +23,8 @@ export function PackageEditForm({ pkg }: { pkg: Package }) {
   const [notes, setNotes] = useState(pkg.notes ?? "");
   const [photoUrl, setPhotoUrl] = useState<string | undefined>(pkg.photo_url ?? undefined);
   const [shelfLocation, setShelfLocation] = useState(pkg.shelf_location ?? "");
+  const [inspectionResult, setInspectionResult] = useState(pkg.inspection_result ?? "");
+  const [inspectionNotes, setInspectionNotes] = useState(pkg.inspection_notes ?? "");
   const [wasOpened, setWasOpened] = useState(pkg.was_opened);
   const [wasRepacked, setWasRepacked] = useState(pkg.was_repacked);
   const [retailBoxRemoved, setRetailBoxRemoved] = useState(pkg.retail_box_removed);
@@ -47,6 +49,8 @@ export function PackageEditForm({ pkg }: { pkg: Package }) {
         notes: notes || undefined,
         photoUrl,
         shelfLocation: shelfLocation || undefined,
+        inspectionResult: (inspectionResult || undefined) as "PENDING" | "PASSED" | "FAILED" | "NEEDS_REVIEW" | undefined,
+        inspectionNotes: inspectionNotes || undefined,
         wasOpened,
         wasRepacked,
         retailBoxRemoved,
@@ -168,6 +172,39 @@ export function PackageEditForm({ pkg }: { pkg: Package }) {
       </div>
 
       <PackagePhotoUpload initialUrl={pkg.photo_url} onUploaded={setPhotoUrl} />
+
+      <div className="border-t border-sand-border pt-4">
+        <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-muted">Inspection</p>
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wide text-slate-muted">
+              Result
+            </label>
+            <select
+              value={inspectionResult}
+              onChange={(e) => setInspectionResult(e.target.value)}
+              className="mt-1 w-full rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+            >
+              <option value="">Not inspected yet</option>
+              <option value="PENDING">Pending</option>
+              <option value="PASSED">Passed</option>
+              <option value="FAILED">Issue found</option>
+              <option value="NEEDS_REVIEW">Needs review</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wide text-slate-muted">
+              Notes <span className="normal-case text-slate-muted/70">(visible to customer as a tooltip)</span>
+            </label>
+            <input
+              type="text"
+              value={inspectionNotes}
+              onChange={(e) => setInspectionNotes(e.target.value)}
+              className="mt-1 w-full rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+            />
+          </div>
+        </div>
+      </div>
 
       <div className="border-t border-sand-border pt-4">
         <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-muted">

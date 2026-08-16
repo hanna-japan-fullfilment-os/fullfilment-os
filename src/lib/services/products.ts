@@ -89,6 +89,14 @@ export interface ProductInput {
   containsMagnet: boolean;
   isDangerousGoods: boolean;
   dangerousGoodsClass?: string;
+  isMedication: boolean;
+  isSupplement: boolean;
+  isFlammable: boolean;
+  requiresSpecialDocumentation: boolean;
+  specialDocumentationNotes?: string;
+  isTemperatureSensitive: boolean;
+  isPerishable: boolean;
+  isHighCounterfeitRiskCategory: boolean;
 }
 
 function toProductRow(input: ProductInput) {
@@ -120,6 +128,14 @@ function toProductRow(input: ProductInput) {
     contains_magnet: input.containsMagnet,
     is_dangerous_goods: input.isDangerousGoods,
     dangerous_goods_class: input.dangerousGoodsClass || null,
+    is_medication: input.isMedication,
+    is_supplement: input.isSupplement,
+    is_flammable: input.isFlammable,
+    requires_special_documentation: input.requiresSpecialDocumentation,
+    special_documentation_notes: input.specialDocumentationNotes || null,
+    is_temperature_sensitive: input.isTemperatureSensitive,
+    is_perishable: input.isPerishable,
+    is_high_counterfeit_risk_category: input.isHighCounterfeitRiskCategory,
   };
 }
 

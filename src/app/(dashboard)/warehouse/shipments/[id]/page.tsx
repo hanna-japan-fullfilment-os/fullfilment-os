@@ -5,12 +5,17 @@ import { GenerateDeclarationButton } from "./GenerateDeclarationButton";
 import { CreateLabelButton } from "./CreateLabelButton";
 import { PrintQueue } from "./PrintQueue";
 import { ShipmentStatusActions } from "./ShipmentStatusActions";
+import { EvidencePhotoUpload } from "./EvidencePhotoUpload";
 import { getSignedDocumentUrl } from "../label-actions";
 import { getPrintJobsForShipment } from "../shipping-actions";
-import type { CustomsDeclaration, Profile, Shipment } from "@/lib/types";
+import type { Box, CustomsDeclaration, Profile, Shipment, ShipmentBox } from "@/lib/types";
 
 interface ShipmentWithCustomer extends Shipment {
   profiles: Profile | null;
+}
+
+interface ShipmentBoxWithDetails extends ShipmentBox {
+  boxes: Pick<Box, "name" | "length_cm" | "width_cm" | "height_cm"> | null;
 }
 
 export default async function ShipmentDetailPage({
@@ -21,13 +26,19 @@ export default async function ShipmentDetailPage({
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: shipment }, { data: declaration }] = await Promise.all([
+  const [{ data: shipment }, { data: declaration }, { data: boxes }] = await Promise.all([
     supabase
       .from("shipments")
       .select("*, profiles(*)")
       .eq("id", id)
       .single<ShipmentWithCustomer>(),
     supabase.from("customs_declarations").select("*").eq("shipment_id", id).maybeSingle<CustomsDeclaration>(),
+    supabase
+      .from("shipment_boxes")
+      .select("*, boxes(name, length_cm, width_cm, height_cm)")
+      .eq("shipment_id", id)
+      .order("sequence")
+      .returns<ShipmentBoxWithDetails[]>(),
   ]);
 
   if (!shipment) {
@@ -45,8 +56,44 @@ export default async function ShipmentDetailPage({
       <PageHeader
         eyebrow="Warehouse · Shipments"
         title={shipment.profiles?.full_name || "Shipment"}
-        description={`${shipment.carrier.replace(/_/g, " ")} (${shipment.service_level}) · ${(shipment.weight_g / 1000).toFixed(2)} kg · ¥${shipment.price_jpy.toLocaleString()} · destination: ${shipment.profiles?.country || "unknown"}`}
+        description={`${shipment.carrier.replace(/_/g, " ")} (${shipment.service_level}) · ${shipment.box_count} box${shipment.box_count === 1 ? "" : "es"}, ${(shipment.weight_g / 1000).toFixed(2)} kg actual${shipment.dimensional_weight_g && shipment.dimensional_weight_g > shipment.weight_g ? ` (${(shipment.dimensional_weight_g / 1000).toFixed(2)} kg dimensional — billed on this)` : ""} · ¥${shipment.price_jpy.toLocaleString()} · destination: ${shipment.profiles?.country || "unknown"}`}
       />
+
+      {boxes && boxes.length > 0 && (
+        <div className="mb-8 rounded-lg border border-sand-border bg-white/60 p-6">
+          <h2 className="mb-3 font-[family-name:var(--font-display)] text-sm font-semibold text-ink">
+            Boxes ({boxes.length})
+          </h2>
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-sand-border text-xs uppercase tracking-wide text-slate-muted">
+              <tr>
+                <th className="px-3 py-2">Box</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2">Dimensions</th>
+                <th className="px-3 py-2">Actual weight</th>
+                <th className="px-3 py-2">Dimensional weight</th>
+              </tr>
+            </thead>
+            <tbody>
+              {boxes.map((b) => (
+                <tr key={b.id} className="border-b border-sand-border last:border-0">
+                  <td className="px-3 py-2 text-ink">
+                    {b.sequence} of {boxes.length}
+                  </td>
+                  <td className="px-3 py-2 text-slate-muted">{b.boxes?.name ?? "—"}</td>
+                  <td className="px-3 py-2 text-slate-muted">
+                    {b.boxes ? `${b.boxes.length_cm}×${b.boxes.width_cm}×${b.boxes.height_cm} cm` : "—"}
+                  </td>
+                  <td className="px-3 py-2 text-slate-muted">{Number(b.actual_weight_kg).toFixed(2)} kg</td>
+                  <td className="px-3 py-2 text-slate-muted">
+                    {b.dimensional_weight_g ? `${(b.dimensional_weight_g / 1000).toFixed(2)} kg` : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="mb-8 rounded-lg border border-sand-border bg-white/60 p-6">
         <h2 className="mb-3 font-[family-name:var(--font-display)] text-sm font-semibold text-ink">
@@ -216,6 +263,10 @@ export default async function ShipmentDetailPage({
         </div>
       )}
 
+      <div className="mb-8">
+        <EvidencePhotoUpload shipmentId={shipment.id} existingUrls={shipment.final_evidence_photo_urls ?? []} />
+      </div>
+
       {(shipment.status === "LABEL_CREATED" || shipment.status === "SHIPPED" || shipment.status === "DELIVERED") && (
         <div className="rounded-lg border border-sand-border bg-white/60 p-6">
           <h2 className="mb-3 font-[family-name:var(--font-display)] text-sm font-semibold text-ink">
@@ -224,8 +275,28 @@ export default async function ShipmentDetailPage({
           <div className="mb-4 space-y-1 text-xs text-slate-muted">
             {shipment.shipped_at && <p>Shipped: {new Date(shipment.shipped_at).toLocaleString()}</p>}
             {shipment.delivered_at && <p>Delivered: {new Date(shipment.delivered_at).toLocaleString()}</p>}
+            {shipment.last_tracking_check_at && (
+              <p>Last carrier check: {new Date(shipment.last_tracking_check_at).toLocaleString()}</p>
+            )}
           </div>
           <ShipmentStatusActions shipmentId={shipment.id} status={shipment.status} />
+
+          {shipment.tracking_events && shipment.tracking_events.length > 0 && (
+            <div className="mt-4 border-t border-sand-border pt-4">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-muted">
+                Carrier tracking history
+              </p>
+              <div className="space-y-2">
+                {shipment.tracking_events.map((event, i) => (
+                  <div key={i} className="text-xs text-slate-muted">
+                    <span className="font-medium text-ink">{event.status}</span> — {event.description}
+                    {event.location && ` (${event.location})`}
+                    <span className="text-slate-muted/70"> · {new Date(event.occurred_at).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

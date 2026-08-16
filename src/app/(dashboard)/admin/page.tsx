@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { RoleSelect } from "./RoleSelect";
+import { TierSelect } from "./TierSelect";
 import type { Profile } from "@/lib/types";
 
 export default async function AdminUsersPage() {
@@ -26,6 +27,7 @@ export default async function AdminUsersPage() {
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Membership</th>
                 <th className="px-4 py-3">Country</th>
               </tr>
             </thead>
@@ -36,6 +38,9 @@ export default async function AdminUsersPage() {
                   <td className="px-4 py-3 text-slate-muted">{p.email}</td>
                   <td className="px-4 py-3">
                     <RoleSelect userId={p.id} currentRole={p.role} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <TierSelect userId={p.id} currentTier={p.membership_tier} />
                   </td>
                   <td className="px-4 py-3 text-slate-muted">{p.country || "—"}</td>
                 </tr>

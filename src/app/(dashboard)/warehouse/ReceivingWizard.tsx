@@ -24,6 +24,8 @@ export function ReceivingWizard() {
   const [heightCm, setHeightCm] = useState("");
   const [notes, setNotes] = useState("");
   const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
+  const [warehouseLocation, setWarehouseLocation] = useState("");
+  const [identificationUncertain, setIdentificationUncertain] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +97,8 @@ export function ReceivingWizard() {
       heightCm: heightCm ? Number(heightCm) : undefined,
       notes: notes || undefined,
       photoUrl,
+      warehouseLocation: warehouseLocation || undefined,
+      identificationUncertain,
     });
     setIsSubmitting(false);
 
@@ -332,6 +336,29 @@ export function ReceivingWizard() {
               className="mt-1 w-full rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
             />
           </div>
+
+          <div>
+            <label className="block text-xs font-medium uppercase tracking-wide text-slate-muted">
+              Warehouse location
+            </label>
+            <input
+              type="text"
+              value={warehouseLocation}
+              onChange={(e) => setWarehouseLocation(e.target.value)}
+              placeholder="e.g. A-12-3"
+              className="mt-1 w-full rounded-md border border-sand-border bg-white px-3 py-2 text-sm text-ink outline-none focus:border-indigo focus:ring-1 focus:ring-indigo"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={identificationUncertain}
+              onChange={(e) => setIdentificationUncertain(e.target.checked)}
+              className="h-4 w-4 accent-indigo"
+            />
+            Not fully confident in this customer match — flag for review
+          </label>
 
           <div className="flex items-center gap-3">
             <button

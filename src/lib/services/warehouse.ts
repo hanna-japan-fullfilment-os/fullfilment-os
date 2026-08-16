@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "@/lib/email";
+import { sendWhatsAppMessage } from "@/lib/whatsapp";
 import type { CustomerSearchResult, Package, PackageStatus, ReceivingAction } from "@/lib/types";
 import type { ServiceResult } from "./packages";
 
@@ -132,6 +133,8 @@ export interface PackageUpdateInput {
   retailBoxRemoved?: boolean;
   bubbleWrapAdded?: boolean;
   storageFeeJpy?: number;
+  inspectionResult?: "PENDING" | "PASSED" | "FAILED" | "NEEDS_REVIEW";
+  inspectionNotes?: string;
 }
 
 export async function updateStaffPackage(
@@ -169,6 +172,8 @@ export async function updateStaffPackage(
       retail_box_removed: input.retailBoxRemoved ?? false,
       bubble_wrap_added: input.bubbleWrapAdded ?? false,
       storage_fee_jpy: input.storageFeeJpy ?? 0,
+      inspection_result: input.inspectionResult || null,
+      inspection_notes: input.inspectionNotes || null,
     })
     .eq("id", input.packageId);
 
@@ -207,6 +212,8 @@ export interface ReceivePackageInput {
   heightCm?: number;
   notes?: string;
   photoUrl?: string;
+  warehouseLocation?: string;
+  identificationUncertain?: boolean;
 }
 
 export interface ReceivePackageResult {
@@ -236,6 +243,8 @@ export async function receivePackage(
         height_cm: input.heightCm ?? null,
         notes: input.notes || null,
         photo_url: input.photoUrl || null,
+        warehouse_location: input.warehouseLocation || null,
+        identification_uncertain: input.identificationUncertain ?? false,
         received_date: receivedDate,
         received_by: userId,
       })
@@ -257,6 +266,8 @@ export async function receivePackage(
         height_cm: input.heightCm ?? null,
         notes: input.notes || null,
         photo_url: input.photoUrl || null,
+        warehouse_location: input.warehouseLocation || null,
+        identification_uncertain: input.identificationUncertain ?? false,
         received_date: receivedDate,
         received_by: userId,
       })
@@ -284,6 +295,18 @@ export async function receivePackage(
     subject: "Your package arrived at Hanna Japan Warehouse",
     body: `Hi ${input.customerName},\n\nYour package from ${input.merchant} has arrived at Hanna Japan Warehouse and is being logged in. You can see its status any time from your dashboard.\n\n— Hanna Japan`,
   });
+
+  // Section 1: proactive notifications across email AND WhatsApp.
+  // Best-effort, doesn't affect the NOTIFIED/NOTIFY_FAILED event below
+  // (that still reflects email specifically, which is the more
+  // reliable/always-available channel).
+  const { data: customerProfile } = await supabase.from("profiles").select("phone").eq("id", input.customerId).single();
+  if (customerProfile?.phone) {
+    await sendWhatsAppMessage(
+      customerProfile.phone,
+      `Your package arrived at Hanna Japan Warehouse\n\nHi ${input.customerName}, your package from ${input.merchant} has arrived and is being logged in.`
+    );
+  }
 
   await logReceivingEvent(
     supabase,

@@ -65,6 +65,11 @@ export interface ProfileUpdateInput {
   cpf?: string;
   taxId?: string;
   taxIdType?: Profile["tax_id_type"];
+  skinType?: string;
+  hairType?: string;
+  knownAllergens?: string[];
+  avoidFragrance?: boolean;
+  beautyNotes?: string;
 }
 
 /**
@@ -94,6 +99,11 @@ export async function updateMyProfile(
       cpf: input.cpf || null,
       tax_id: input.taxId || null,
       tax_id_type: input.taxIdType || null,
+      skin_type: input.skinType || null,
+      hair_type: input.hairType || null,
+      known_allergens: input.knownAllergens || null,
+      avoid_fragrance: input.avoidFragrance ?? false,
+      beauty_notes: input.beautyNotes || null,
     })
     .eq("id", userId);
 

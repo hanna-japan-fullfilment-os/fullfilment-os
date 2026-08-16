@@ -52,6 +52,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     containsMagnet: body.containsMagnet ?? false,
     isDangerousGoods: body.isDangerousGoods ?? false,
     dangerousGoodsClass: body.dangerousGoodsClass,
+    isMedication: body.isMedication ?? false,
+    isSupplement: body.isSupplement ?? false,
+    isFlammable: body.isFlammable ?? false,
+    requiresSpecialDocumentation: body.requiresSpecialDocumentation ?? false,
+    specialDocumentationNotes: body.specialDocumentationNotes,
+    isTemperatureSensitive: body.isTemperatureSensitive ?? false,
+    isPerishable: body.isPerishable ?? false,
+    isHighCounterfeitRiskCategory: body.isHighCounterfeitRiskCategory ?? false,
   });
 
   if (error) return apiError(error, 400);

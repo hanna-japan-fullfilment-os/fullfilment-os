@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { getTrackingUrl } from "@/lib/tracking";
+import { estimateDeliveryProbability } from "@/lib/services/delivery-promise";
 import type { Shipment } from "@/lib/types";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -33,6 +34,22 @@ export default async function CustomerShipmentsPage() {
     .order("created_at", { ascending: false })
     .returns<Shipment[]>();
 
+  const { data: profile } = await supabase.from("profiles").select("country").eq("id", user!.id).single();
+
+  const estimates = new Map<string, Awaited<ReturnType<typeof estimateDeliveryProbability>>>();
+  if (profile?.country) {
+    for (const s of shipments ?? []) {
+      if (s.status === "DELIVERED") continue;
+      const estimate = await estimateDeliveryProbability(supabase, {
+        carrier: s.carrier,
+        alreadyShippedAt: s.shipped_at,
+        weightG: s.weight_g,
+        destinationCountry: profile.country,
+      });
+      estimates.set(s.id, estimate);
+    }
+  }
+
   return (
     <div>
       <PageHeader
@@ -55,6 +72,7 @@ export default async function CustomerShipmentsPage() {
                 <th className="px-4 py-3">Weight</th>
                 <th className="px-4 py-3">Price</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Estimated delivery</th>
                 <th className="px-4 py-3">Tracking</th>
               </tr>
             </thead>
@@ -71,6 +89,31 @@ export default async function CustomerShipmentsPage() {
                     <span className={`text-xs font-medium ${STATUS_COLOR[s.status] ?? "text-ink"}`}>
                       {STATUS_LABEL[s.status] ?? s.status}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {(() => {
+                      const est = estimates.get(s.id);
+                      if (!est) return <span className="text-slate-muted">—</span>;
+                      if (est.hasEnoughHistory && est.probabilities) {
+                        return (
+                          <div className="text-slate-muted">
+                            {est.probabilities.map((p) => (
+                              <p key={p.probabilityPercent}>
+                                {p.probabilityPercent}% by {p.estimatedDate}
+                              </p>
+                            ))}
+                          </div>
+                        );
+                      }
+                      if (est.fallbackRangeDays) {
+                        return (
+                          <span className="text-slate-muted">
+                            {est.fallbackRangeDays.min}–{est.fallbackRangeDays.max} days (stated estimate)
+                          </span>
+                        );
+                      }
+                      return <span className="text-slate-muted">—</span>;
+                    })()}
                   </td>
                   <td className="px-4 py-3">
                     {s.tracking_number ? (
